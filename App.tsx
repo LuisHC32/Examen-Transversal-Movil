@@ -7,8 +7,16 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { A11Y_LABELS, AUTH_MESSAGES, CALENDAR_MESSAGES, EVENT_MESSAGES, NOTIFICATION_MESSAGES, PROFILE_MESSAGES } from './src/constants/messages';
+import {
+  A11Y_LABELS,
+  AUTH_MESSAGES,
+  CALENDAR_MESSAGES,
+  EVENT_MESSAGES,
+  NOTIFICATION_MESSAGES,
+  PROFILE_MESSAGES,
+} from './src/constants/messages';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { EventsProvider } from './src/context/EventsContext';
 import { PreferencesProvider, usePreferences } from './src/context/PreferencesContext';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
@@ -16,13 +24,20 @@ import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
 import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
 import { EventListScreen } from './src/screens/EventListScreen';
 import { ExploreScreen } from './src/screens/ExploreScreen';
+import { EventDetailScreen } from './src/screens/EventDetailScreen';
+import { EventFormScreen } from './src/screens/EventFormScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { CalendarsScreen } from './src/screens/CalendarsScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
-import type { AuthStackParamList, MainTabsParamList } from './src/types/navigation';
+import type {
+  AppStackParamList,
+  AuthStackParamList,
+  MainTabsParamList,
+} from './src/types/navigation';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const MainTabs = createBottomTabNavigator<MainTabsParamList>();
+const AppStack = createNativeStackNavigator<AppStackParamList>();
 
 function AuthNavigator() {
   return (
@@ -163,6 +178,35 @@ function MainTabNavigator() {
   );
 }
 
+function AuthenticatedNavigator() {
+  const { theme } = usePreferences();
+
+  return (
+    <AppStack.Navigator
+      screenOptions={{
+        headerStyle: { backgroundColor: theme.colors.surface },
+        headerTintColor: theme.colors.onSurface,
+      }}
+    >
+      <AppStack.Screen
+        name="MainTabs"
+        component={MainTabNavigator}
+        options={{ headerShown: false }}
+      />
+      <AppStack.Screen
+        name="EventDetail"
+        component={EventDetailScreen}
+        options={{ title: EVENT_MESSAGES.detailTitle }}
+      />
+      <AppStack.Screen
+        name="EventForm"
+        component={EventFormScreen}
+        options={{ title: EVENT_MESSAGES.createTitle }}
+      />
+    </AppStack.Navigator>
+  );
+}
+
 function RootNavigator() {
   const { user, loading } = useAuth();
   const { theme } = usePreferences();
@@ -181,7 +225,7 @@ function RootNavigator() {
 
   return (
     <NavigationContainer>
-      {user ? <MainTabNavigator /> : <AuthNavigator />}
+      {user ? <AuthenticatedNavigator /> : <AuthNavigator />}
     </NavigationContainer>
   );
 }
@@ -192,7 +236,9 @@ function ThemedApp() {
     <PaperProvider theme={theme}>
       <StatusBar style="dark" />
       <AuthProvider>
-        <RootNavigator />
+        <EventsProvider>
+          <RootNavigator />
+        </EventsProvider>
       </AuthProvider>
     </PaperProvider>
   );

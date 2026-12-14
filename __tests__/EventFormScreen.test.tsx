@@ -1,0 +1,136 @@
+import React from 'react';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PaperProvider } from 'react-native-paper';
+import { AuthProvider } from '../src/context/AuthContext';
+import { EventsProvider } from '../src/context/EventsContext';
+import { PreferencesProvider } from '../src/context/PreferencesContext';
+import { EventFormScreen } from '../src/screens/EventFormScreen';
+import { setOnline } from '../src/services/network';
+import { clearSession, saveSession } from '../src/services/session';
+import { normalTheme } from '../src/theme/theme';
+
+const mockGoBack = jest.fn();
+
+describe('EventFormScreen', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await AsyncStorage.clear();
+    await clearSession();
+    setOnline(true);
+    await saveSession('jwt-1', { id: 1, nombre: 'Luis', email: 'luis@cl.cl', plan: 'free' });
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('muestra validaciones en línea si falta el título o el rango de fechas es inválido', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ items: [], total: 0, page: 1, limit: 50, user: { id: 1, nombre: 'Luis', email: 'luis@cl.cl', plan: 'free' }, preferencias: {} }),
+    })) as unknown as typeof fetch;
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventFormScreen
+                navigation={{ goBack: mockGoBack } as never}
+                route={{ key: 'EventForm', name: 'EventForm', params: undefined } as never}
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await fireEvent.changeText(screen.getByTestId('event-start-input'), '2026-12-25 18:00');
+    await fireEvent.changeText(screen.getByTestId('event-end-input'), '2026-12-25 16:00');
+    await fireEvent.press(screen.getByTestId('event-form-submit'));
+
+    await waitFor(() => {
+      expect(screen.getByText('El título debe tener entre 1 y 120 caracteres.')).toBeTruthy();
+      expect(
+        screen.getByText('La fecha de término debe ser posterior a la fecha de inicio.')
+      ).toBeTruthy();
+    });
+    expect(mockGoBack).not.toHaveBeenCalled();
+  });
+
+  it('envía un evento válido a la API y regresa a la lista', async () => {
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/events') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        return {
+          ok: true,
+          status: 201,
+          headers: { get: () => 'application/json' },
+          text: async () =>
+            JSON.stringify({
+              event: {
+                id: 99,
+                ownerId: 1,
+                clientId: body.clientId,
+                ...body,
+                estado: 'borrador',
+                provider: null,
+                externalId: null,
+                version: 1,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                miAsistencia: null,
+                asistentesConfirmados: 0,
+              },
+            }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () =>
+          JSON.stringify({
+            items: [],
+            total: 0,
+            page: 1,
+            limit: 50,
+            user: { id: 1, nombre: 'Luis', email: 'luis@cl.cl', plan: 'free' },
+            preferencias: {},
+          }),
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventFormScreen
+                navigation={{ goBack: mockGoBack } as never}
+                route={{ key: 'EventForm', name: 'EventForm', params: undefined } as never}
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('event-title-input')).toBeTruthy());
+
+    await fireEvent.changeText(screen.getByTestId('event-title-input'), 'Taller de cerámica');
+    await fireEvent.changeText(screen.getByTestId('event-start-input'), '2026-12-26 10:00');
+    await fireEvent.changeText(screen.getByTestId('event-end-input'), '2026-12-26 12:00');
+    await fireEvent.press(screen.getByTestId('event-form-submit'));
+
+    await waitFor(() => {
+      expect(mockGoBack).toHaveBeenCalledTimes(1);
+    });
+  });
+});

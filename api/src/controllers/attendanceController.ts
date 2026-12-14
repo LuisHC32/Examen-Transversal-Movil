@@ -1,0 +1,107 @@
+import { NextFunction, Request, Response } from 'express';
+import {
+  listEventAttendees,
+  removeAttendance,
+  upsertAttendance,
+} from '../repository/attendanceRepository';
+import type { AttendanceStatus } from '../repository/eventsRepository';
+import { parsePositiveId } from './eventsController';
+
+const VALID_ATTENDANCE: ReadonlySet<string> = new Set(['asistire', 'quizas', 'no_asistire']);
+
+export async function putAttendanceHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identificador de evento inválido.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof body.estado !== 'string' || !VALID_ATTENDANCE.has(body.estado)) {
+      res.status(400).json({
+        error: 'El estado de asistencia debe ser «asistire», «quizas» o «no_asistire».',
+      });
+      return;
+    }
+
+    const result = await upsertAttendance(id, req.user!.id, body.estado as AttendanceStatus);
+    if (result.status === 'not_found') {
+      res.status(404).json({ error: 'Evento no encontrado.' });
+      return;
+    }
+    if (result.status === 'not_allowed_status') {
+      res.status(409).json({
+        error: 'Solo se puede confirmar asistencia en eventos publicados o en curso.',
+        codigo: 'ESTADO_NO_PERMITE_RSVP',
+      });
+      return;
+    }
+    if (result.status === 'capacity_full') {
+      res.status(409).json({
+        error: 'Este evento ya alcanzó su cupo máximo de asistentes.',
+        codigo: 'CUPO_LLENO',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      attendance: result.attendance,
+      asistentesConfirmados: result.asistentesConfirmados,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAttendanceHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identificador de evento inválido.' });
+      return;
+    }
+
+    const result = await removeAttendance(id, req.user!.id);
+    if (result.status === 'not_found') {
+      res.status(404).json({ error: 'Evento no encontrado.' });
+      return;
+    }
+
+    res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listAttendeesHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identificador de evento inválido.' });
+      return;
+    }
+
+    const attendees = await listEventAttendees(id, req.user!.id);
+    if (!attendees) {
+      res.status(404).json({ error: 'Evento no encontrado.' });
+      return;
+    }
+
+    res.status(200).json({ asistentes: attendees });
+  } catch (err) {
+    next(err);
+  }
+}

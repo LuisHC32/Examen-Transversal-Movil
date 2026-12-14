@@ -187,4 +187,87 @@ describe('Seguridad de la API (Fase 1)', () => {
       spy.mockRestore();
     }
   });
+
+  it('bloquea IDOR, SQL injection en filtros/:id y ámbito o estado fuera de lista blanca en /events', async () => {
+    const u1 = await request(app).post('/auth/register').send({
+      nombre: 'Uno',
+      email: 'u1@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const u2 = await request(app).post('/auth/register').send({
+      nombre: 'Dos',
+      email: 'u2@ejemplo.cl',
+      password: 'Password123!',
+    });
+
+    const start = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    const end = new Date(Date.now() + 26 * 3600 * 1000).toISOString();
+
+    const ev = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${u1.body.token}`)
+      .send({
+        titulo: "Evento '; DROP TABLE events; --",
+        visibilidad: 'privado',
+        startsAt: start,
+        endsAt: end,
+      });
+    expect(ev.status).toBe(201);
+    const id = ev.body.event.id;
+
+    // IDOR en detalle, edición, cambio de estado, asistentes y eliminación
+    expect(
+      (await request(app).get(`/events/${id}`).set('Authorization', `Bearer ${u2.body.token}`))
+        .status
+    ).toBe(404);
+    expect(
+      (
+        await request(app)
+          .post(`/events/${id}/status`)
+          .set('Authorization', `Bearer ${u2.body.token}`)
+          .send({ estado: 'publicado' })
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await request(app)
+          .get(`/events/${id}/attendees`)
+          .set('Authorization', `Bearer ${u2.body.token}`)
+      ).status
+    ).toBe(404);
+
+    // Filtros fuera de lista blanca -> 400
+    expect(
+      (
+        await request(app)
+          .get('/events?ambito=todos_los_usuarios')
+          .set('Authorization', `Bearer ${u1.body.token}`)
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .get('/events?estado=invalido')
+          .set('Authorization', `Bearer ${u1.body.token}`)
+      ).status
+    ).toBe(400);
+
+    // SQLi en :id -> 400 y en q -> 200 sin romper tablas
+    expect(
+      (
+        await request(app)
+          .get("/events/1 OR 1=1")
+          .set('Authorization', `Bearer ${u1.body.token}`)
+      ).status
+    ).toBe(400);
+    const sqliSearch = await request(app)
+      .get(`/events?q=${encodeURIComponent("' OR 1=1 --")}`)
+      .set('Authorization', `Bearer ${u1.body.token}`);
+    expect(sqliSearch.status).toBe(200);
+
+    const tableCheck = await pool.query<{ total: string }>(
+      'SELECT COUNT(*)::text AS total FROM events'
+    );
+    expect(Number(tableCheck.rows[0].total)).toBe(1);
+  });
 });

@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { getAllowedOrigins } from './config';
 import { createAuthRouter } from './routes/authRoutes';
+import { createEventsRouter } from './routes/eventsRoutes';
 import { createUsersRouter } from './routes/usersRoutes';
 
 export interface CreateAppOptions {
@@ -38,6 +39,7 @@ export function createApp(options?: CreateAppOptions): Express {
 
   app.use('/auth', createAuthRouter(options?.authRateLimitMax));
   app.use('/users', createUsersRouter());
+  app.use('/events', createEventsRouter());
 
   app.use((_req: Request, res: Response) => {
     res.status(404).json({ error: 'Ruta no encontrada.' });

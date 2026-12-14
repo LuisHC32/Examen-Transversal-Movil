@@ -119,6 +119,15 @@ jest.mock('expo-location', () => ({
   })),
 }));
 
+jest.mock('@react-native-community/datetimepicker', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: (props) => React.createElement(View, { testID: props.testID || 'datetime-picker' }),
+  };
+});
+
 jest.mock('@expo/vector-icons', () => {
   const React = require('react');
   const { Text } = require('react-native');
@@ -130,6 +139,14 @@ jest.mock('@expo/vector-icons', () => {
     MaterialCommunityIcons: createIcon(),
     Ionicons: createIcon(),
     MaterialIcons: createIcon(),
+  };
+});
+
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+  return function MaterialCommunityIcons({ name, testID }) {
+    return React.createElement(Text, { testID, accessible: false }, name || '');
   };
 });
 
