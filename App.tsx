@@ -18,6 +18,7 @@ import {
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { EventsProvider } from './src/context/EventsContext';
 import { PreferencesProvider, usePreferences } from './src/context/PreferencesContext';
+import { RealtimeProvider } from './src/context/RealtimeContext';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
@@ -237,7 +238,9 @@ function ThemedApp() {
       <StatusBar style="dark" />
       <AuthProvider>
         <EventsProvider>
-          <RootNavigator />
+          <RealtimeProvider>
+            <RootNavigator />
+          </RealtimeProvider>
         </EventsProvider>
       </AuthProvider>
     </PaperProvider>

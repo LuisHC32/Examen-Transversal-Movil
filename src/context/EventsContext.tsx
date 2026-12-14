@@ -1,15 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { EVENT_MESSAGES } from '../constants/messages';
+import { AppState } from 'react-native';
+import { EVENT_MESSAGES, SYNC_MESSAGES } from '../constants/messages';
+import { fetchEventsApi } from '../services/eventsApi';
+import type { EditableEventField } from '../services/merge';
+import { isOnline, subscribeOnline } from '../services/network';
 import {
-  changeEventStatusApi,
-  createEventApi,
-  deleteAttendanceApi,
-  deleteEventApi,
-  fetchEventsApi,
-  upsertAttendanceApi,
-  updateEventApi,
-} from '../services/eventsApi';
-import { isOnline } from '../services/network';
+  enqueueOperation,
+  getQueueStats,
+  unblockBlockedOperations,
+} from '../services/queue';
+import type { RealtimeEnvelope } from '../services/realtime';
 import {
   fromRemoteEvent,
   generateUuidV4,
@@ -18,12 +18,14 @@ import {
   saveExploreCache,
   saveStoredEvents,
 } from '../services/storage';
+import { processQueue, reconcileWithServer, saveSyncCursor } from '../services/sync';
 import type {
   AttendanceStatus,
   EventFormInput,
   EventMutation,
   EventStatus,
   LocalEvent,
+  RemoteEvent,
 } from '../types/Event';
 import { useAuth } from './AuthContext';
 
@@ -32,10 +34,18 @@ export interface EventsContextValue {
   exploreEvents: LocalEvent[];
   loading: boolean;
   refreshing: boolean;
+  online: boolean;
+  syncing: boolean;
+  pendingCount: number;
+  blockedCount: number;
+  lastSyncedCount: number;
   notice: string | null;
   clearNotice: () => void;
   refreshEvents: () => Promise<void>;
   refreshExplore: () => Promise<void>;
+  syncNow: () => Promise<void>;
+  reconcileNow: () => Promise<void>;
+  retryBlocked: () => Promise<void>;
   getEventById: (id: string) => LocalEvent | undefined;
   createEvent: (input: EventFormInput) => Promise<LocalEvent>;
   updateEvent: (eventId: string, patch: Partial<EventFormInput>) => Promise<LocalEvent | null>;
@@ -44,6 +54,7 @@ export interface EventsContextValue {
   changeStatus: (eventId: string, estado: EventStatus) => Promise<LocalEvent | null>;
   setAttendance: (eventId: string, estado: AttendanceStatus | null) => Promise<void>;
   applyMutation: (mutation: EventMutation) => Promise<LocalEvent | null>;
+  applyRealtimeEnvelope: (envelope: RealtimeEnvelope) => Promise<void>;
 }
 
 const EventsContext = createContext<EventsContextValue | undefined>(undefined);
@@ -54,50 +65,119 @@ function sortByStartDate(list: LocalEvent[]): LocalEvent[] {
   );
 }
 
-function mergeDistinctByRemoteOrId(lists: LocalEvent[][]): LocalEvent[] {
-  const byKey = new Map<string, LocalEvent>();
-  for (const list of lists) {
-    for (const ev of list) {
-      const key = ev.remoteId ? `r:${ev.remoteId}` : `l:${ev.id}`;
-      byKey.set(key, ev);
-    }
-  }
-  return sortByStartDate(Array.from(byKey.values()));
-}
-
 export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const [events, setEvents] = useState<LocalEvent[]>([]);
   const [exploreEvents, setExploreEvents] = useState<LocalEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [online, setOnlineState] = useState<boolean>(isOnline());
+  const [syncing, setSyncing] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [blockedCount, setBlockedCount] = useState(0);
+  const [lastSyncedCount, setLastSyncedCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
   const eventsRef = useRef<LocalEvent[]>([]);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recentClientIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     eventsRef.current = events;
   }, [events]);
 
-  const persistEvents = useCallback(async (next: LocalEvent[]) => {
-    const sorted = sortByStartDate(next);
-    eventsRef.current = sorted;
-    setEvents(sorted);
-    if (user) {
-      await saveStoredEvents(sorted);
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const refreshQueueCounters = useCallback(async () => {
+    if (!user) {
+      setPendingCount(0);
+      setBlockedCount(0);
+      return;
+    }
+    try {
+      const stats = await getQueueStats();
+      setPendingCount(stats.pending);
+      setBlockedCount(stats.blocked);
+    } catch {
+      // Sin sesión activa
     }
   }, [user]);
+
+  const persistEvents = useCallback(
+    async (next: LocalEvent[]) => {
+      const sorted = sortByStartDate(next);
+      eventsRef.current = sorted;
+      setEvents(sorted);
+      if (user) {
+        await saveStoredEvents(sorted);
+      }
+    },
+    [user]
+  );
+
+  const syncNow = useCallback(async () => {
+    if (!user || !isOnline()) {
+      await refreshQueueCounters();
+      return;
+    }
+    clearRetryTimer();
+    setSyncing(true);
+    try {
+      const res = await processQueue({
+        onConflict: (msg) => setNotice(msg),
+        onEventsUpdated: (updated) => {
+          const sorted = sortByStartDate(updated);
+          eventsRef.current = sorted;
+          setEvents(sorted);
+        },
+      });
+      await refreshQueueCounters();
+      if (res.synced > 0) {
+        setLastSyncedCount(res.synced);
+      }
+      if (res.conflictMessage) {
+        setNotice(res.conflictMessage);
+      }
+      if (res.stoppedByRetryableError && res.nextRetryMs !== null && isOnline()) {
+        retryTimerRef.current = setTimeout(() => {
+          void syncNow();
+        }, res.nextRetryMs);
+      }
+    } finally {
+      setSyncing(false);
+    }
+  }, [user, clearRetryTimer, refreshQueueCounters]);
+
+  const reconcileNow = useCallback(async () => {
+    if (!user || !isOnline()) return;
+    try {
+      const result = await reconcileWithServer((updated) => {
+        const sorted = sortByStartDate(updated);
+        eventsRef.current = sorted;
+        setEvents(sorted);
+      });
+      if (result && result.discardedConflicts > 0) {
+        setNotice(EVENT_MESSAGES.conflictResolved);
+      }
+      await refreshQueueCounters();
+    } catch {
+      // Mantener caché si falla la red
+    }
+  }, [user, refreshQueueCounters]);
 
   const refreshEvents = useCallback(async () => {
     if (!user) return;
     setRefreshing(true);
     try {
-      const cached = await loadStoredEvents();
-      if (cached.length > 0 && eventsRef.current.length === 0) {
-        eventsRef.current = sortByStartDate(cached);
-        setEvents(eventsRef.current);
-      }
-
+      await syncNow();
       if (!isOnline()) {
+        const cached = await loadStoredEvents();
+        await persistEvents(cached);
         return;
       }
 
@@ -106,19 +186,31 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fetchEventsApi({ ambito: 'asistire', limit: 50 }),
       ]);
 
-      const remoteEvents = [
-        ...mine.items.map((r) => fromRemoteEvent(r)),
-        ...attending.items.map((r) => fromRemoteEvent(r)),
-      ];
+      const pendingLocals = eventsRef.current.filter((e) => e.pendingSync);
+      const pendingRemoteIds = new Set(
+        pendingLocals.map((e) => e.remoteId).filter((id): id is number => typeof id === 'number')
+      );
 
-      const merged = mergeDistinctByRemoteOrId([remoteEvents]);
-      await persistEvents(merged);
+      const byKey = new Map<string, LocalEvent>();
+      for (const remote of [...mine.items, ...attending.items]) {
+        if (pendingRemoteIds.has(remote.id)) continue;
+        const existingLocal = eventsRef.current.find((e) => e.remoteId === remote.id);
+        const mapped = fromRemoteEvent(remote, existingLocal?.id);
+        byKey.set(`r:${remote.id}`, mapped);
+      }
+      for (const pending of pendingLocals) {
+        const key = pending.remoteId ? `r:${pending.remoteId}` : `l:${pending.id}`;
+        byKey.set(key, pending);
+      }
+
+      await persistEvents(Array.from(byKey.values()));
+      await saveSyncCursor(new Date().toISOString());
     } catch {
       // Conservar datos locales si falla la red
     } finally {
       setRefreshing(false);
     }
-  }, [user, persistEvents]);
+  }, [user, syncNow, persistEvents]);
 
   const refreshExplore = useCallback(async () => {
     if (!user) return;
@@ -127,9 +219,7 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setExploreEvents(cached);
     }
 
-    if (!isOnline()) {
-      return;
-    }
+    if (!isOnline()) return;
 
     try {
       const res = await fetchEventsApi({ ambito: 'explorar', limit: 50 });
@@ -137,14 +227,49 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setExploreEvents(mapped);
       await saveExploreCache(mapped);
     } catch {
-      // Mantener caché si falla la red
+      // Conservar caché
     }
   }, [user]);
 
   useEffect(() => {
+    const unsub = subscribeOnline((isNowOnline) => {
+      setOnlineState(isNowOnline);
+      if (isNowOnline && user) {
+        void (async () => {
+          await syncNow();
+          await reconcileNow();
+        })();
+      } else {
+        clearRetryTimer();
+      }
+    });
+
+    const appStateSub = AppState.addEventListener?.('change', (state) => {
+      if (state === 'active' && user && isOnline()) {
+        void (async () => {
+          await syncNow();
+          await reconcileNow();
+        })();
+      } else if (state !== 'active') {
+        clearRetryTimer();
+      }
+    });
+
+    return () => {
+      unsub();
+      appStateSub?.remove?.();
+      clearRetryTimer();
+    };
+  }, [user, syncNow, reconcileNow, clearRetryTimer]);
+
+  useEffect(() => {
     if (!user) {
+      clearRetryTimer();
       setEvents([]);
       setExploreEvents([]);
+      setPendingCount(0);
+      setBlockedCount(0);
+      setLastSyncedCount(0);
       eventsRef.current = [];
       return;
     }
@@ -162,10 +287,11 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         eventsRef.current = sorted;
         setEvents(sorted);
         setExploreEvents(sortByStartDate(localExplore));
+        await refreshQueueCounters();
       } finally {
         if (active) setLoading(false);
       }
-      if (active) {
+      if (active && isOnline()) {
         await Promise.all([refreshEvents(), refreshExplore()]);
       }
     })();
@@ -173,155 +299,229 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       active = false;
     };
-  }, [user, refreshEvents, refreshExplore]);
+  }, [user, clearRetryTimer, refreshEvents, refreshExplore, refreshQueueCounters]);
 
-  // Punto único de mutación (en Fase 3 se cambia aquí por local primero + cola offline)
+  // Punto único de mutación: local primero + cola offline
   const applyMutation = useCallback(
     async (mutation: EventMutation): Promise<LocalEvent | null> => {
-      if (mutation.type === 'create') {
-        const optimistic = [...eventsRef.current, mutation.localEvent];
-        await persistEvents(optimistic);
+      if (!user) return null;
 
-        const remote = await createEventApi(mutation.payload);
-        const synced = fromRemoteEvent(remote, mutation.localEvent.id);
-        const replaced = eventsRef.current.map((ev) =>
-          ev.id === mutation.localEvent.id ? synced : ev
-        );
-        await persistEvents(replaced);
+      if (mutation.type === 'create') {
+        recentClientIdsRef.current.add(mutation.payload.clientId);
+        const localWithPending: LocalEvent = { ...mutation.localEvent, pendingSync: true };
+        await persistEvents([...eventsRef.current, localWithPending]);
+        await enqueueOperation({
+          type: 'create',
+          eventId: localWithPending.id,
+          payload: mutation.payload as unknown as Record<string, unknown>,
+        });
+        await refreshQueueCounters();
+
+        if (!isOnline()) {
+          setNotice(EVENT_MESSAGES.savedOffline);
+          return localWithPending;
+        }
+        await syncNow();
         setNotice(EVENT_MESSAGES.saved);
-        return synced;
+        return eventsRef.current.find((e) => e.id === localWithPending.id) ?? localWithPending;
       }
 
       if (mutation.type === 'update') {
-        const previous = eventsRef.current;
-        const target = previous.find((ev) => ev.id === mutation.eventId);
-        if (!target || !target.remoteId) return null;
+        const target = eventsRef.current.find((ev) => ev.id === mutation.eventId);
+        if (!target) return null;
 
-        const optimistic = previous.map((ev) =>
-          ev.id === mutation.eventId
-            ? { ...ev, ...mutation.patch, updatedAt: new Date().toISOString() }
-            : ev
+        const updatedLocal: LocalEvent = {
+          ...target,
+          ...mutation.patch,
+          updatedAt: new Date().toISOString(),
+          pendingSync: true,
+        };
+        await persistEvents(
+          eventsRef.current.map((ev) => (ev.id === target.id ? updatedLocal : ev))
         );
-        await persistEvents(optimistic);
+        const touchedFields = Object.keys(mutation.patch) as EditableEventField[];
+        await enqueueOperation({
+          type: 'update',
+          eventId: target.id,
+          remoteId: target.remoteId,
+          payload: mutation.patch as Record<string, unknown>,
+          touchedFields,
+          baseVersion: mutation.baseVersion,
+        });
+        await refreshQueueCounters();
 
-        try {
-          const remote = await updateEventApi(target.remoteId, {
-            ...mutation.patch,
-            baseVersion: mutation.baseVersion,
-          });
-          const synced = fromRemoteEvent(remote, target.id);
-          await persistEvents(
-            eventsRef.current.map((ev) => (ev.id === target.id ? synced : ev))
-          );
-          setNotice(EVENT_MESSAGES.saved);
-          return synced;
-        } catch (err) {
-          await persistEvents(previous);
-          throw err;
+        if (!isOnline()) {
+          setNotice(EVENT_MESSAGES.savedOffline);
+          return updatedLocal;
         }
+        await syncNow();
+        return eventsRef.current.find((ev) => ev.id === target.id) ?? updatedLocal;
       }
 
       if (mutation.type === 'delete') {
-        const previous = eventsRef.current;
-        const target = previous.find((ev) => ev.id === mutation.eventId);
+        const target = eventsRef.current.find((ev) => ev.id === mutation.eventId);
         if (!target) return null;
 
-        await persistEvents(previous.filter((ev) => ev.id !== mutation.eventId));
+        await persistEvents(eventsRef.current.filter((ev) => ev.id !== target.id));
+        await enqueueOperation({
+          type: 'delete',
+          eventId: target.id,
+          remoteId: target.remoteId,
+          payload: {},
+        });
+        await refreshQueueCounters();
 
-        if (target.remoteId) {
-          try {
-            await deleteEventApi(target.remoteId);
-          } catch (err) {
-            await persistEvents(previous);
-            throw err;
-          }
+        if (isOnline()) {
+          await syncNow();
         }
         setNotice(EVENT_MESSAGES.deleted);
         return target;
       }
 
       if (mutation.type === 'status') {
-        const previous = eventsRef.current;
-        const target = previous.find((ev) => ev.id === mutation.eventId);
-        if (!target || !target.remoteId) return null;
+        const target = eventsRef.current.find((ev) => ev.id === mutation.eventId);
+        if (!target) return null;
 
-        const remote = await changeEventStatusApi(target.remoteId, mutation.estado);
-        const synced = fromRemoteEvent(remote, target.id);
+        const updatedLocal: LocalEvent = {
+          ...target,
+          estado: mutation.estado,
+          updatedAt: new Date().toISOString(),
+          pendingSync: true,
+        };
         await persistEvents(
-          eventsRef.current.map((ev) => (ev.id === target.id ? synced : ev))
+          eventsRef.current.map((ev) => (ev.id === target.id ? updatedLocal : ev))
         );
+        await enqueueOperation({
+          type: 'status',
+          eventId: target.id,
+          remoteId: target.remoteId,
+          payload: { estado: mutation.estado },
+        });
+        await refreshQueueCounters();
+
+        if (isOnline()) {
+          await syncNow();
+        }
         setNotice(EVENT_MESSAGES.statusChanged(EVENT_MESSAGES.statusLabels[mutation.estado]));
-        return synced;
+        return eventsRef.current.find((ev) => ev.id === target.id) ?? updatedLocal;
       }
 
       if (mutation.type === 'attendance') {
         const target =
           eventsRef.current.find((ev) => ev.id === mutation.eventId) ??
           exploreEvents.find((ev) => ev.id === mutation.eventId);
-        const remoteId = mutation.remoteId ?? target?.remoteId;
-        if (!remoteId) return null;
+        if (!target) return null;
 
-        let confirmedCount = target?.asistentesConfirmados ?? 0;
-        if (mutation.estado === null) {
-          await deleteAttendanceApi(remoteId);
-          if (target?.miAsistencia === 'asistire') {
-            confirmedCount = Math.max(0, confirmedCount - 1);
-          }
-          setNotice(EVENT_MESSAGES.rsvpRemoved);
-        } else {
-          const res = await upsertAttendanceApi(remoteId, mutation.estado);
-          confirmedCount = res.asistentesConfirmados;
-          setNotice(
-            mutation.estado === 'asistire'
-              ? EVENT_MESSAGES.rsvpConfirmed
-              : mutation.estado === 'quizas'
-                ? EVENT_MESSAGES.rsvpMaybe
-                : EVENT_MESSAGES.rsvpDeclined
-          );
-        }
+        const prevWasConfirmed = target.miAsistencia === 'asistire';
+        const nextIsConfirmed = mutation.estado === 'asistire';
+        const delta = (nextIsConfirmed ? 1 : 0) - (prevWasConfirmed ? 1 : 0);
+        const optimisticCount = Math.max(0, target.asistentesConfirmados + delta);
 
-        const updateList = (list: LocalEvent[]) =>
-          list.map((ev) =>
-            ev.remoteId === remoteId || ev.id === mutation.eventId
-              ? {
-                  ...ev,
-                  miAsistencia: mutation.estado,
-                  asistentesConfirmados: confirmedCount,
-                }
-              : ev
-          );
+        const updatedTarget: LocalEvent = {
+          ...target,
+          miAsistencia: mutation.estado,
+          asistentesConfirmados: optimisticCount,
+          pendingSync: true,
+        };
 
-        const existsInMine = eventsRef.current.some(
-          (ev) => ev.remoteId === remoteId || ev.id === mutation.eventId
-        );
+        const existsInMine = eventsRef.current.some((ev) => ev.id === target.id);
         if (existsInMine) {
-          await persistEvents(updateList(eventsRef.current));
-        } else if (target && (mutation.estado === 'asistire' || mutation.estado === 'quizas')) {
-          await persistEvents([
-            ...eventsRef.current,
-            {
-              ...target,
-              miAsistencia: mutation.estado,
-              asistentesConfirmados: confirmedCount,
-            },
-          ]);
+          await persistEvents(
+            eventsRef.current.map((ev) => (ev.id === target.id ? updatedTarget : ev))
+          );
+        } else if (mutation.estado === 'asistire' || mutation.estado === 'quizas') {
+          await persistEvents([...eventsRef.current, updatedTarget]);
         }
 
         setExploreEvents((prev) => {
-          const next = updateList(prev);
+          const next = prev.map((ev) => (ev.id === target.id ? updatedTarget : ev));
           void saveExploreCache(next);
           return next;
         });
 
-        return (
-          eventsRef.current.find((ev) => ev.remoteId === remoteId || ev.id === mutation.eventId) ??
-          null
+        await enqueueOperation({
+          type: 'attendance',
+          eventId: target.id,
+          remoteId: target.remoteId,
+          payload: { estado: mutation.estado },
+        });
+        await refreshQueueCounters();
+
+        if (isOnline()) {
+          await syncNow();
+        }
+        setNotice(
+          mutation.estado === 'asistire'
+            ? EVENT_MESSAGES.rsvpConfirmed
+            : mutation.estado === 'quizas'
+              ? EVENT_MESSAGES.rsvpMaybe
+              : mutation.estado === 'no_asistire'
+                ? EVENT_MESSAGES.rsvpDeclined
+                : EVENT_MESSAGES.rsvpRemoved
         );
+        return updatedTarget;
       }
 
       return null;
     },
-    [exploreEvents, persistEvents]
+    [user, exploreEvents, persistEvents, refreshQueueCounters, syncNow]
+  );
+
+  const retryBlocked = useCallback(async () => {
+    await unblockBlockedOperations();
+    await refreshQueueCounters();
+    await syncNow();
+  }, [refreshQueueCounters, syncNow]);
+
+  const applyRealtimeEnvelope = useCallback(
+    async (envelope: RealtimeEnvelope) => {
+      const data = envelope.data as { event?: RemoteEvent; actorId?: number } | undefined;
+      const remoteEvent = data?.event;
+      if (!remoteEvent) return;
+
+      const existing = eventsRef.current.find(
+        (e) =>
+          e.remoteId === remoteEvent.id ||
+          (remoteEvent.clientId && e.clientId === remoteEvent.clientId)
+      );
+
+      // Ignorar eco del propio dispositivo si ya tiene la misma versión o clientId recién creado
+      if (
+        envelope.type === 'event.created' &&
+        remoteEvent.clientId &&
+        recentClientIdsRef.current.has(remoteEvent.clientId)
+      ) {
+        recentClientIdsRef.current.delete(remoteEvent.clientId);
+        if (existing && existing.remoteId === remoteEvent.id) {
+          return;
+        }
+      }
+
+      if (envelope.type === 'event.deleted') {
+        if (!existing) return;
+        await persistEvents(eventsRef.current.filter((e) => e.id !== existing.id));
+        setNotice(SYNC_MESSAGES.remoteDeleted);
+        return;
+      }
+
+      if (existing && existing.version >= remoteEvent.version && !existing.pendingSync && envelope.type !== 'attendance.updated') {
+        return;
+      }
+
+      const mapped = fromRemoteEvent(remoteEvent, existing?.id);
+      const nextList = existing
+        ? eventsRef.current.map((e) => (e.id === existing.id ? mapped : e))
+        : [...eventsRef.current, mapped];
+
+      await persistEvents(nextList);
+
+      if (envelope.type === 'event.created') {
+        setNotice(SYNC_MESSAGES.remoteCreated);
+      } else {
+        setNotice(SYNC_MESSAGES.remoteUpdated);
+      }
+    },
+    [persistEvents]
   );
 
   const createEvent = useCallback(
@@ -448,10 +648,18 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       exploreEvents,
       loading,
       refreshing,
+      online,
+      syncing,
+      pendingCount,
+      blockedCount,
+      lastSyncedCount,
       notice,
       clearNotice,
       refreshEvents,
       refreshExplore,
+      syncNow,
+      reconcileNow,
+      retryBlocked,
       getEventById,
       createEvent,
       updateEvent,
@@ -460,16 +668,25 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       changeStatus,
       setAttendance,
       applyMutation,
+      applyRealtimeEnvelope,
     }),
     [
       events,
       exploreEvents,
       loading,
       refreshing,
+      online,
+      syncing,
+      pendingCount,
+      blockedCount,
+      lastSyncedCount,
       notice,
       clearNotice,
       refreshEvents,
       refreshExplore,
+      syncNow,
+      reconcileNow,
+      retryBlocked,
       getEventById,
       createEvent,
       updateEvent,
@@ -478,6 +695,7 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       changeStatus,
       setAttendance,
       applyMutation,
+      applyRealtimeEnvelope,
     ]
   );
 

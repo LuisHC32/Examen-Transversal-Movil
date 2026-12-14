@@ -10,9 +10,11 @@ import { AppText } from '../components/AppText';
 import { EmptyState } from '../components/EmptyState';
 import { EventCard } from '../components/EventCard';
 import { LiveRegion } from '../components/LiveRegion';
+import { SyncBanner } from '../components/SyncBanner';
 import { A11Y_LABELS, AUTH_MESSAGES, EVENT_MESSAGES } from '../constants/messages';
 import { useAuth } from '../context/AuthContext';
 import { useEvents } from '../context/EventsContext';
+import { useRealtime } from '../context/RealtimeContext';
 import { AppTheme, MIN_TOUCH } from '../theme/theme';
 import {
   EVENT_CATEGORIES,
@@ -33,12 +35,19 @@ export const EventListScreen: React.FC = () => {
   const {
     events,
     refreshing,
+    online,
+    syncing,
+    pendingCount,
+    blockedCount,
+    lastSyncedCount,
     notice,
     clearNotice,
     refreshEvents,
+    retryBlocked,
     deleteEvent,
     restoreDeletedEvent,
   } = useEvents();
+  const { mode: realtimeMode } = useRealtime();
   const headerRef = useFocusOnMount();
   const searchInputRef = useRef<{ focus?: () => void } | null>(null);
 
@@ -122,6 +131,18 @@ export const EventListScreen: React.FC = () => {
         </AppText>
 
         <LiveRegion message={snackbarMessage} politeness="polite" />
+
+        <SyncBanner
+          online={online}
+          syncing={syncing}
+          pendingCount={pendingCount}
+          blockedCount={blockedCount}
+          lastSyncedCount={lastSyncedCount}
+          realtimeMode={realtimeMode}
+          onRetryBlocked={() => {
+            void retryBlocked();
+          }}
+        />
 
         <TextInput
           ref={searchInputRef as never}

@@ -14,6 +14,7 @@ import {
   UpdateEventInput,
 } from '../repository/eventsRepository';
 import { EventStatus, isValidEventStatus } from '../services/eventStatus';
+import { publishEventChange } from '../services/realtime/hub';
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -412,7 +413,10 @@ export async function createEventHandler(
       cupo: cupoRes.value,
     };
 
-    const { event } = await createEvent(req.user!.id, input);
+    const { event, created } = await createEvent(req.user!.id, input);
+    if (created) {
+      await publishEventChange('event.created', event, req.user!.id);
+    }
     res.status(201).json({ event });
   } catch (err) {
     next(err);
@@ -605,6 +609,7 @@ export async function updateEventHandler(
       return;
     }
 
+    await publishEventChange('event.updated', result.event, req.user!.id);
     res.status(200).json({ event: result.event });
   } catch (err) {
     next(err);
@@ -629,6 +634,7 @@ export async function deleteEventHandler(
       return;
     }
 
+    await publishEventChange('event.deleted', deleted, req.user!.id);
     res.status(204).send();
   } catch (err) {
     next(err);
@@ -673,6 +679,9 @@ export async function changeStatusHandler(
       return;
     }
 
+    await publishEventChange('event.status_changed', result.event, req.user!.id, {
+      previousStatus: result.previousStatus,
+    });
     res.status(200).json({ event: result.event });
   } catch (err) {
     next(err);

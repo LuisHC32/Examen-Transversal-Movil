@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Card, Switch, TextInput, useTheme } from 'react-native-paper';
+import { Card, Dialog, Portal, Switch, TextInput, useTheme } from 'react-native-paper';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
@@ -10,6 +10,7 @@ import { AppText } from '../components/AppText';
 import { LiveRegion } from '../components/LiveRegion';
 import { AUTH_MESSAGES, PROFILE_MESSAGES } from '../constants/messages';
 import { useAuth } from '../context/AuthContext';
+import { useEvents } from '../context/EventsContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { ApiError } from '../services/api';
 import { fetchProfile, updateUserName, updateUserPlanDemo } from '../services/auth';
@@ -23,7 +24,17 @@ export const ProfileScreen: React.FC = () => {
   const navigation = useNavigation<BottomTabNavigationProp<MainTabsParamList>>();
   const { user, logout, setUser } = useAuth();
   const { preferences, updatePreferences } = usePreferences();
+  let pendingCount = 0;
+  let online = isOnline();
+  try {
+    const evCtx = useEvents();
+    pendingCount = evCtx.pendingCount;
+    online = evCtx.online;
+  } catch {
+    // Permite renderizar ProfileScreen en pruebas unitarias aisladas sin EventsProvider
+  }
   const headerRef = useFocusOnMount();
+  const [logoutDialogVisible, setLogoutDialogVisible] = useState(false);
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [nombre, setNombre] = useState(user?.nombre ?? '');
@@ -340,11 +351,41 @@ export const ProfileScreen: React.FC = () => {
         mode="outlined"
         danger
         onPress={() => {
-          void logout();
+          if (!online && pendingCount > 0) {
+            setLogoutDialogVisible(true);
+          } else {
+            void logout();
+          }
         }}
         testID="profile-logout"
         style={styles.logoutButton}
       />
+
+      <Portal>
+        <Dialog visible={logoutDialogVisible} onDismiss={() => setLogoutDialogVisible(false)}>
+          <View accessibilityViewIsModal>
+            <Dialog.Title>{AUTH_MESSAGES.pendingLogoutTitle}</Dialog.Title>
+            <Dialog.Content>
+              <AppText variant="bodyMedium">{AUTH_MESSAGES.pendingLogoutBody}</AppText>
+            </Dialog.Content>
+            <Dialog.Actions>
+              <AppButton
+                label={AUTH_MESSAGES.cancel}
+                mode="text"
+                onPress={() => setLogoutDialogVisible(false)}
+              />
+              <AppButton
+                label={AUTH_MESSAGES.confirmLogout}
+                danger
+                onPress={() => {
+                  setLogoutDialogVisible(false);
+                  void logout();
+                }}
+              />
+            </Dialog.Actions>
+          </View>
+        </Dialog>
+      </Portal>
     </ScrollView>
   );
 };

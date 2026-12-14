@@ -1,8 +1,12 @@
+import http from 'http';
+import { AddressInfo } from 'net';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
+import WebSocket from 'ws';
 import { createApp } from '../src/app';
 import { getJwtSecret } from '../src/config';
 import { pool } from '../src/db/pool';
+import { attachRealtime } from '../src/services/realtime/server';
 import { closeTestPool, ensureTestDatabase, resetDatabase } from './helpers/db';
 
 beforeAll(async () => {
@@ -269,5 +273,40 @@ describe('Seguridad de la API (Fase 1)', () => {
       'SELECT COUNT(*)::text AS total FROM events'
     );
     expect(Number(tableCheck.rows[0].total)).toBe(1);
+  });
+
+  it('un WebSocket sin autenticar no recibe eventos y se cierra con 4401', async () => {
+    const server = http.createServer(app);
+    const rt = attachRealtime(server, { authTimeoutMs: 250, heartbeatMs: 60000 });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const addr = server.address() as AddressInfo;
+
+    try {
+      const reg = await request(app).post('/auth/register').send({
+        nombre: 'Dueño WS',
+        email: 'wssec@ejemplo.cl',
+        password: 'Password123!',
+      });
+
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/realtime`);
+      const received: string[] = [];
+      ws.on('message', (d) => received.push(d.toString('utf8')));
+      const closedPromise = new Promise<number>((resolve) => ws.once('close', (code) => resolve(code)));
+      await new Promise<void>((resolve) => ws.once('open', () => resolve()));
+
+      const start = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+      const end = new Date(Date.now() + 26 * 3600 * 1000).toISOString();
+      await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${reg.body.token}`)
+        .send({ titulo: 'Evento secreto', startsAt: start, endsAt: end });
+
+      const closeCode = await closedPromise;
+      expect(closeCode).toBe(4401);
+      expect(received).toEqual([]);
+    } finally {
+      await rt.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

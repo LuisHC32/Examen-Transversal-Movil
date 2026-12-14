@@ -4,7 +4,8 @@ import {
   removeAttendance,
   upsertAttendance,
 } from '../repository/attendanceRepository';
-import type { AttendanceStatus } from '../repository/eventsRepository';
+import { AttendanceStatus, findEventByIdForUser } from '../repository/eventsRepository';
+import { publishEventChange } from '../services/realtime/hub';
 import { parsePositiveId } from './eventsController';
 
 const VALID_ATTENDANCE: ReadonlySet<string> = new Set(['asistire', 'quizas', 'no_asistire']);
@@ -49,6 +50,14 @@ export async function putAttendanceHandler(
       return;
     }
 
+    const eventForRealtime = await findEventByIdForUser(id, req.user!.id);
+    if (eventForRealtime) {
+      await publishEventChange('attendance.updated', eventForRealtime, req.user!.id, {
+        attendance: result.attendance,
+        asistentesConfirmados: result.asistentesConfirmados,
+      });
+    }
+
     res.status(200).json({
       attendance: result.attendance,
       asistentesConfirmados: result.asistentesConfirmados,
@@ -74,6 +83,14 @@ export async function deleteAttendanceHandler(
     if (result.status === 'not_found') {
       res.status(404).json({ error: 'Evento no encontrado.' });
       return;
+    }
+
+    const eventForRealtime = await findEventByIdForUser(id, req.user!.id);
+    if (eventForRealtime) {
+      await publishEventChange('attendance.updated', eventForRealtime, req.user!.id, {
+        attendance: null,
+        asistentesConfirmados: eventForRealtime.asistentesConfirmados,
+      });
     }
 
     res.status(204).send();
