@@ -8,8 +8,10 @@ import {
   changeStatusHandler,
   createEventHandler,
   deleteEventHandler,
+  exportEventIcsHandler,
   getChangesHandler,
   getEventHandler,
+  getRecommendationsHandler,
   listEventsHandler,
   updateEventHandler,
 } from '../controllers/eventsController';
@@ -40,6 +42,8 @@ export function createEventsRouter(): Router {
   router.get('/:id/attendees', listAttendeesHandler);
   router.get('/:id/reminders', getEventRemindersHandler);
   router.put('/:id/reminders', putEventRemindersHandler);
+  router.get('/:id/export.ics', exportEventIcsHandler);
+  router.get('/:id/recomendaciones', getRecommendationsHandler);
 
   return router;
 }

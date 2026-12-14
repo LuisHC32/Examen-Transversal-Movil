@@ -3,14 +3,18 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { getAllowedOrigins } from './config';
 import { createAuthRouter } from './routes/authRoutes';
+import { createCalendarsRouter } from './routes/calendarsRoutes';
 import { createDevicesRouter } from './routes/devicesRoutes';
 import { createDevRouter } from './routes/devRoutes';
 import { createEventsRouter } from './routes/eventsRoutes';
+import { createGeoRouter } from './routes/geoRoutes';
 import { createNotificationsRouter } from './routes/notificationsRoutes';
+import { createPublicRouter } from './routes/publicRoutes';
 import { createUsersRouter } from './routes/usersRoutes';
 
 export interface CreateAppOptions {
   authRateLimitMax?: number;
+  geoRateLimitMax?: number;
 }
 
 export function createApp(options?: CreateAppOptions): Express {
@@ -45,6 +49,9 @@ export function createApp(options?: CreateAppOptions): Express {
   app.use('/events', createEventsRouter());
   app.use('/devices', createDevicesRouter());
   app.use('/notifications', createNotificationsRouter());
+  app.use('/calendars', createCalendarsRouter());
+  app.use('/geo', createGeoRouter(options?.geoRateLimitMax));
+  app.use('/public', createPublicRouter());
   app.use('/internal', createDevRouter());
 
   app.use((_req: Request, res: Response) => {

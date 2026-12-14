@@ -13,12 +13,17 @@ import {
   updateEvent,
   UpdateEventInput,
 } from '../repository/eventsRepository';
+import { getEventRemindersForUser } from '../repository/notificationsRepository';
+import { getOrCreatePreferences } from '../repository/preferencesRepository';
+import { enqueuePremiumAutoSync } from '../services/calendar/calendarSync';
+import { generateIcs } from '../services/calendar/ics';
 import { EventStatus, isValidEventStatus } from '../services/eventStatus';
 import {
   notifyEventScheduleChange,
   notifyEventStatusChange,
 } from '../services/notificationDispatcher';
 import { publishEventChange } from '../services/realtime/hub';
+import { getEventRecommendations } from '../services/recommendations';
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -420,6 +425,7 @@ export async function createEventHandler(
     const { event, created } = await createEvent(req.user!.id, input);
     if (created) {
       await publishEventChange('event.created', event, req.user!.id);
+      enqueuePremiumAutoSync(req.user!.id, event.id);
     }
     res.status(201).json({ event });
   } catch (err) {
@@ -617,6 +623,7 @@ export async function updateEventHandler(
     if (result.scheduleChanged) {
       await notifyEventScheduleChange(result.event, req.user!.id);
     }
+    enqueuePremiumAutoSync(req.user!.id, result.event.id);
     res.status(200).json({ event: result.event });
   } catch (err) {
     next(err);
@@ -642,6 +649,7 @@ export async function deleteEventHandler(
     }
 
     await publishEventChange('event.deleted', deleted, req.user!.id);
+    enqueuePremiumAutoSync(req.user!.id, deleted.id);
     res.status(204).send();
   } catch (err) {
     next(err);
@@ -690,6 +698,7 @@ export async function changeStatusHandler(
       previousStatus: result.previousStatus,
     });
     await notifyEventStatusChange(result.event, req.user!.id);
+    enqueuePremiumAutoSync(req.user!.id, result.event.id);
     res.status(200).json({ event: result.event });
   } catch (err) {
     next(err);
@@ -720,6 +729,68 @@ export async function getChangesHandler(
 
     const payload = await getChangesSince(req.user!.id, sinceIso);
     res.status(200).json(payload);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function exportEventIcsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identificador de evento inválido.' });
+      return;
+    }
+
+    const ev = await findEventByIdForUser(id, req.user!.id);
+    if (!ev) {
+      res.status(404).json({ error: 'Evento no encontrado.' });
+      return;
+    }
+
+    const [custom, prefs] = await Promise.all([
+      getEventRemindersForUser(ev.id, req.user!.id),
+      getOrCreatePreferences(req.user!.id),
+    ]);
+    const remindersMap = new Map<number, number[]>();
+    const rawMin = custom ?? prefs.recordatoriosMin;
+    remindersMap.set(ev.id, req.user!.plan === 'premium' ? rawMin.slice(0, 4) : rawMin.slice(0, 1));
+
+    const ics = generateIcs([ev], remindersMap);
+    res
+      .status(200)
+      .set('Content-Type', 'text/calendar; charset=utf-8')
+      .set('Content-Disposition', `attachment; filename="evento-${ev.id}.ics"`)
+      .send(ics);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getRecommendationsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Identificador de evento inválido.' });
+      return;
+    }
+
+    const ev = await findEventByIdForUser(id, req.user!.id);
+    if (!ev) {
+      res.status(404).json({ error: 'Evento no encontrado.' });
+      return;
+    }
+
+    const result = await getEventRecommendations(ev, req.user!.plan);
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

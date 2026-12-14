@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { Card, Dialog, Portal, useTheme } from 'react-native-paper';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
@@ -9,14 +9,24 @@ import { AppText } from '../components/AppText';
 import { EmptyState } from '../components/EmptyState';
 import { LiveRegion } from '../components/LiveRegion';
 import { RsvpSelector } from '../components/RsvpSelector';
+import { ShareSheet } from '../components/ShareSheet';
+import { SimilarEvents } from '../components/SimilarEvents';
 import { StatusChip } from '../components/StatusChip';
-import { A11Y_LABELS, AUTH_MESSAGES, CALENDAR_MESSAGES, EVENT_MESSAGES } from '../constants/messages';
+import {
+  A11Y_LABELS,
+  AUTH_MESSAGES,
+  CALENDAR_MESSAGES,
+  EVENT_MESSAGES,
+  SHARE_MESSAGES,
+} from '../constants/messages';
 import { useAuth } from '../context/AuthContext';
 import { useEvents } from '../context/EventsContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { ApiError } from '../services/api';
+import { exportSingleEventIcs } from '../services/calendars';
 import { formatDateTimeCL } from '../services/dates';
 import { fetchAttendeesApi, fetchEventByIdApi } from '../services/eventsApi';
+import { mapLinks } from '../services/geo';
 import { isOnline } from '../services/network';
 import {
   fetchEventRemindersApi,
@@ -41,7 +51,7 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const theme = useTheme<AppTheme>();
   const { user } = useAuth();
   const { preferences } = usePreferences();
-  const { events, getEventById, changeStatus, deleteEvent, setAttendance } = useEvents();
+  const { events, exploreEvents, getEventById, changeStatus, deleteEvent, setAttendance } = useEvents();
   const headerRef = useFocusOnMount();
 
   const cachedEvent = getEventById(route.params.eventId);
@@ -52,6 +62,7 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const [eventReminders, setEventReminders] = useState<number[]>(preferences.recordatoriosMin);
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -242,6 +253,24 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           <AppText variant="bodyLarge" style={styles.fieldValue}>
             {event.lugar ?? EVENT_MESSAGES.noLocation}
           </AppText>
+          {event.latitude !== null && event.longitude !== null ? (
+            <View style={styles.mapBlock}>
+              <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                Coordenadas: {event.latitude.toFixed(4)}, {event.longitude.toFixed(4)}
+              </AppText>
+              <AppButton
+                label={SHARE_MESSAGES.openMap}
+                icon="map-marker-radius-outline"
+                mode="outlined"
+                onPress={() => {
+                  const links = mapLinks(event.latitude!, event.longitude!, event.lugar);
+                  void Linking.openURL(links.osmUrl);
+                }}
+                testID="detail-open-map"
+                style={styles.mapBtn}
+              />
+            </View>
+          ) : null}
 
           {event.descripcion ? (
             <>
@@ -273,6 +302,37 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               ? `${event.asistentesConfirmados} de ${event.cupo}`
               : `${event.asistentesConfirmados}`}
           </AppText>
+
+          <View style={styles.shareActions}>
+            <AppButton
+              label={A11Y_LABELS.shareEvent}
+              icon="share-variant"
+              mode="outlined"
+              onPress={() => setShareSheetOpen(true)}
+              testID="detail-share-button"
+            />
+            {event.remoteId ? (
+              <AppButton
+                label="Agregar a mi calendario (.ics)"
+                icon="calendar-export"
+                mode="outlined"
+                onPress={async () => {
+                  setErrorMessage(null);
+                  try {
+                    await exportSingleEventIcs(event.remoteId!);
+                    setMessage('Archivo .ics exportado.');
+                  } catch (err) {
+                    setErrorMessage(
+                      err instanceof ApiError
+                        ? err.message
+                        : 'No se pudo exportar el archivo .ics.'
+                    );
+                  }
+                }}
+                testID="detail-export-ics-button"
+              />
+            ) : null}
+          </View>
         </Card.Content>
       </Card>
 
@@ -461,6 +521,27 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         </Card>
       ) : null}
 
+      <SimilarEvents
+        event={event}
+        localPool={[...events, ...exploreEvents]}
+        plan={user?.plan ?? 'free'}
+        onSelectEvent={(item) => {
+          const targetId = item.evento.localId ?? (item.evento.id ? `remote-${item.evento.id}` : null);
+          if (targetId) {
+            navigation.push('EventDetail', {
+              eventId: targetId,
+              remoteId: item.evento.id ?? undefined,
+            });
+          }
+        }}
+      />
+
+      <ShareSheet
+        visible={shareSheetOpen}
+        event={event}
+        onDismiss={() => setShareSheetOpen(false)}
+      />
+
       <Portal>
         <Dialog visible={statusDialogOpen} onDismiss={() => setStatusDialogOpen(false)}>
           <View accessibilityViewIsModal>
@@ -533,6 +614,9 @@ const styles = StyleSheet.create({
   fieldValue: { marginBottom: 10 },
   sectionHeader: { marginBottom: 10 },
   rsvpWrap: { marginTop: 8 },
+  mapBlock: { marginBottom: 10 },
+  mapBtn: { marginTop: 6, alignSelf: 'flex-start' },
+  shareActions: { gap: 8, marginTop: 14 },
   actionsColumn: { gap: 10 },
   attendeeRow: {
     flexDirection: 'row',

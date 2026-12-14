@@ -6,6 +6,8 @@ import WebSocket from 'ws';
 import { createApp } from '../src/app';
 import { getJwtSecret } from '../src/config';
 import { pool } from '../src/db/pool';
+import { createOAuthState } from '../src/services/calendar/calendarSync';
+import { setCalendarProviderOverrideForTest } from '../src/services/calendar/registry';
 import { attachRealtime } from '../src/services/realtime/server';
 import { closeTestPool, ensureTestDatabase, resetDatabase } from './helpers/db';
 
@@ -346,5 +348,75 @@ describe('Seguridad de la API (Fase 1)', () => {
     } finally {
       process.env.ENABLE_DEV_ENDPOINTS = prev;
     }
+  });
+
+  it('rechaza state OAuth falso/vencido/reutilizado, escapa XSS en callback y rechaza .ics mayor a 512 KB con 413', async () => {
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'OAuth Sec',
+      email: 'oauthsec@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const token = reg.body.token as string;
+    const userId = reg.body.user.id as number;
+
+    // State falso -> 400
+    const badState = await request(app).get('/calendars/google/callback?code=abc&state=falso');
+    expect(badState.status).toBe(400);
+
+    // XSS en parámetro error del callback escapado
+    const xssCb = await request(app).get(
+      `/calendars/google/callback?error=${encodeURIComponent('<script>alert(1)</script>')}`
+    );
+    expect(xssCb.status).toBe(400);
+    expect(xssCb.text).not.toContain('<script>');
+    expect(xssCb.text).toContain('&lt;script&gt;');
+
+    // State reutilizado -> el segundo uso falla con 400
+    setCalendarProviderOverrideForTest('google', {
+      nombre: 'google',
+      modo: 'real',
+      getAuthUrl: () => 'https://example.com',
+      exchangeCode: async () => ({
+        accessToken: 'tok-real',
+        refreshToken: 'ref-real',
+        expiresAt: null,
+        cuenta: 'test',
+      }),
+      listEvents: async () => [],
+      createEvent: async (_c, e) => ({ externalId: '1', ...e }),
+      updateEvent: async (_c, id, e) => ({ externalId: id, ...e }),
+      deleteEvent: async () => undefined,
+    });
+    try {
+      const state = createOAuthState(userId, 'google');
+      const firstUse = await request(app).get(
+        `/calendars/google/callback?code=ok&state=${encodeURIComponent(state)}`
+      );
+      expect(firstUse.status).toBe(200);
+
+      const replay = await request(app).get(
+        `/calendars/google/callback?code=ok&state=${encodeURIComponent(state)}`
+      );
+      expect(replay.status).toBe(400);
+
+      // GET /calendars/connections nunca devuelve tokens OAuth
+      const conns = await request(app)
+        .get('/calendars/connections')
+        .set('Authorization', `Bearer ${token}`);
+      expect(conns.status).toBe(200);
+      expect(JSON.stringify(conns.body)).not.toContain('tok-real');
+      expect(JSON.stringify(conns.body)).not.toContain('ref-real');
+    } finally {
+      setCalendarProviderOverrideForTest('google', null);
+    }
+
+    // Archivo .ics de 600 KB -> 413 en su ruta
+    const bigIcs = 'BEGIN:VCALENDAR\r\n' + 'X'.repeat(600 * 1024) + '\r\nEND:VCALENDAR';
+    const icsTooBig = await request(app)
+      .post('/calendars/import/ics')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'text/calendar')
+      .send(bigIcs);
+    expect(icsTooBig.status).toBe(413);
   });
 });

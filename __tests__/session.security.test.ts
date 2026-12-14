@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { loginUser } from '../src/services/auth';
+import { connectCalendarProvider } from '../src/services/calendars';
 import { registerForPushNotifications } from '../src/services/notifications';
 import {
   clearSession,
@@ -119,6 +120,38 @@ describe('Seguridad de sesión y almacenamiento local', () => {
       logSpy.mockRestore();
       errSpy.mockRestore();
       dbgSpy.mockRestore();
+    }
+  });
+
+  it('nunca persiste la authUrl de OAuth ni tokens de calendario en AsyncStorage o SecureStore', async () => {
+    await saveSession('jwt-cal', { id: 8, nombre: 'Cal', email: 'c@ejemplo.cl', plan: 'free' });
+    const oauthUrl = 'https://accounts.google.com/o/oauth2/v2/auth?state=secreto-oauth-777';
+
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/connect')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          text: async () => JSON.stringify({ modo: 'real', authUrl: oauthUrl }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () => JSON.stringify({ connections: [] }),
+      };
+    }) as unknown as typeof fetch;
+
+    await connectCalendarProvider('google');
+
+    for (const key of await AsyncStorage.getAllKeys()) {
+      expect((await AsyncStorage.getItem(key)) ?? '').not.toContain('secreto-oauth-777');
+    }
+    const store = (SecureStore as unknown as { __store: Map<string, string> }).__store;
+    for (const val of store.values()) {
+      expect(val).not.toContain('secreto-oauth-777');
     }
   });
 });

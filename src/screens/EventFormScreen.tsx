@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import * as Location from 'expo-location';
 import { HelperText, TextInput, useTheme } from 'react-native-paper';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
@@ -13,7 +14,8 @@ import { useEvents } from '../context/EventsContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { ApiError } from '../services/api';
 import { formatDateTimeCL } from '../services/dates';
-import type { AppTheme } from '../theme/theme';
+import { GeoPlace, reverseGeocode, searchLocations } from '../services/geo';
+import { AppTheme, MIN_TOUCH } from '../theme/theme';
 import {
   EVENT_CATEGORIES,
   EventCategory,
@@ -65,6 +67,11 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
     toLocalInput(existing?.endsAt ?? defaultEnd.toISOString())
   );
   const [lugar, setLugar] = useState(existing?.lugar ?? '');
+  const [latitude, setLatitude] = useState<number | null>(existing?.latitude ?? null);
+  const [longitude, setLongitude] = useState<number | null>(existing?.longitude ?? null);
+  const [geoSuggestions, setGeoSuggestions] = useState<GeoPlace[]>([]);
+  const [geoNotice, setGeoNotice] = useState<string | null>(null);
+  const [searchingGeo, setSearchingGeo] = useState(false);
   const [visibilidad, setVisibilidad] = useState<EventVisibility>(
     existing?.visibilidad ?? 'privado'
   );
@@ -146,11 +153,61 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
       endsAt: endDate.toISOString(),
       zonaHoraria: preferences.zonaHoraria || 'America/Santiago',
       lugar: lugar.trim() || null,
-      latitude: existing?.latitude ?? null,
-      longitude: existing?.longitude ?? null,
+      latitude,
+      longitude,
       visibilidad,
       cupo,
     };
+  };
+
+  const handleSearchLocation = async () => {
+    const q = lugar.trim();
+    if (q.length < 3) {
+      setGeoNotice('Escribe al menos 3 caracteres para buscar una ubicación.');
+      return;
+    }
+    setGeoNotice(null);
+    setSearchingGeo(true);
+    try {
+      const res = await searchLocations(q);
+      setGeoSuggestions(res.resultados);
+      if (res.fuente === 'no_disponible') {
+        setGeoNotice(
+          'El servicio de búsqueda de mapas no está disponible ahora. Puedes conservar la dirección escrita a mano.'
+        );
+      } else if (res.resultados.length === 0) {
+        setGeoNotice('No se encontraron resultados. Puedes guardar el lugar escrito manualmente.');
+      }
+    } finally {
+      setSearchingGeo(false);
+    }
+  };
+
+  const handleUseCurrentLocation = async () => {
+    setGeoNotice(null);
+    setSearchingGeo(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        setGeoNotice('Permiso de ubicación denegado. Puedes escribir la dirección a mano.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({});
+      setLatitude(pos.coords.latitude);
+      setLongitude(pos.coords.longitude);
+      const rev = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
+      if (rev.resultados[0]) {
+        setLugar(rev.resultados[0].nombre);
+      } else if (!lugar.trim()) {
+        setLugar(
+          `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`
+        );
+      }
+    } catch {
+      setGeoNotice('No se pudo obtener la ubicación actual.');
+    } finally {
+      setSearchingGeo(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -365,11 +422,74 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
           label="Lugar o dirección"
           accessibilityLabel="Lugar o dirección del evento"
           value={lugar}
-          onChangeText={setLugar}
+          onChangeText={(text) => {
+            setLugar(text);
+            setGeoSuggestions([]);
+          }}
           mode="outlined"
           testID="event-location-input"
           style={styles.input}
         />
+
+        <View style={styles.pickerButtonsRow}>
+          <AppButton
+            label="Buscar ubicación"
+            icon="map-search-outline"
+            mode="outlined"
+            loading={searchingGeo}
+            onPress={() => void handleSearchLocation()}
+            testID="event-geo-search-btn"
+          />
+          <AppButton
+            label="Usar mi ubicación"
+            icon="crosshairs-gps"
+            mode="outlined"
+            loading={searchingGeo}
+            onPress={() => void handleUseCurrentLocation()}
+            testID="event-geo-gps-btn"
+          />
+        </View>
+
+        {geoNotice ? (
+          <HelperText type="info" visible>
+            {geoNotice}
+          </HelperText>
+        ) : null}
+
+        {latitude !== null && longitude !== null ? (
+          <HelperText type="info" visible>
+            Coordenadas seleccionadas: {latitude.toFixed(4)}, {longitude.toFixed(4)}
+          </HelperText>
+        ) : null}
+
+        {geoSuggestions.length > 0 ? (
+          <View style={styles.suggestionsList}>
+            {geoSuggestions.map((place, idx) => (
+              <Pressable
+                key={`${place.latitude}-${place.longitude}-${idx}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Seleccionar lugar ${place.nombre}`}
+                onPress={() => {
+                  setLugar(place.nombre);
+                  setLatitude(place.latitude);
+                  setLongitude(place.longitude);
+                  setGeoSuggestions([]);
+                }}
+                style={[
+                  styles.suggestionItem,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.outline,
+                    borderWidth: theme.custom.borderWidth,
+                    borderRadius: theme.roundness,
+                  },
+                ]}
+              >
+                <AppText variant="bodyMedium">{place.nombre}</AppText>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
         <AppText variant="labelLarge" style={styles.sectionLabel}>
           Visibilidad
@@ -431,5 +551,7 @@ const styles = StyleSheet.create({
   sectionLabel: { marginTop: 8, marginBottom: 6 },
   chipsRow: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 4, marginBottom: 8 },
   pickerButtonsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  suggestionsList: { gap: 6, marginBottom: 10 },
+  suggestionItem: { minHeight: MIN_TOUCH, padding: 10, justifyContent: 'center' },
   submitButton: { marginTop: 16 },
 });

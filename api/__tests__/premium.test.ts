@@ -188,4 +188,68 @@ describe('Planes free y premium', () => {
     expect(premOk.status).toBe(200);
     expect(premOk.body.minutos).toEqual([1440, 60, 15]);
   });
+
+  it('restringe segundo proveedor de calendario, autoSync y exportación masiva .ics al plan premium', async () => {
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'Cal Free',
+      email: 'calfree@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const token = reg.body.token as string;
+
+    // 1er proveedor permitido en free
+    const c1 = await request(app)
+      .post('/calendars/google/connect')
+      .set('Authorization', `Bearer ${token}`);
+    expect(c1.status).toBe(200);
+
+    // 2do proveedor bloqueado en free -> 403 PREMIUM_REQUERIDO
+    const c2 = await request(app)
+      .post('/calendars/outlook/connect')
+      .set('Authorization', `Bearer ${token}`);
+    expect(c2.status).toBe(403);
+    expect(c2.body.codigo).toBe('PREMIUM_REQUERIDO');
+
+    // autoSync bloqueado en free -> 403 PREMIUM_REQUERIDO
+    const autoFree = await request(app)
+      .patch('/calendars/google')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ autoSync: true });
+    expect(autoFree.status).toBe(403);
+    expect(autoFree.body.codigo).toBe('PREMIUM_REQUERIDO');
+
+    // Exportación masiva .ics bloqueada en free -> 403 PREMIUM_REQUERIDO
+    const bulkFree = await request(app)
+      .get('/calendars/export.ics')
+      .set('Authorization', `Bearer ${token}`);
+    expect(bulkFree.status).toBe(403);
+    expect(bulkFree.body.codigo).toBe('PREMIUM_REQUERIDO');
+
+    // En premium todas funcionan
+    await request(app)
+      .put('/users/me/plan')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'premium' });
+
+    expect(
+      (
+        await request(app)
+          .post('/calendars/outlook/connect')
+          .set('Authorization', `Bearer ${token}`)
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request(app)
+          .patch('/calendars/google')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ autoSync: true })
+      ).status
+    ).toBe(200);
+    const bulkPrem = await request(app)
+      .get('/calendars/export.ics')
+      .set('Authorization', `Bearer ${token}`);
+    expect(bulkPrem.status).toBe(200);
+    expect(bulkPrem.headers['content-type']).toContain('text/calendar');
+  });
 });
