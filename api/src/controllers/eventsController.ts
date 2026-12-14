@@ -14,6 +14,10 @@ import {
   UpdateEventInput,
 } from '../repository/eventsRepository';
 import { EventStatus, isValidEventStatus } from '../services/eventStatus';
+import {
+  notifyEventScheduleChange,
+  notifyEventStatusChange,
+} from '../services/notificationDispatcher';
 import { publishEventChange } from '../services/realtime/hub';
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
@@ -610,6 +614,9 @@ export async function updateEventHandler(
     }
 
     await publishEventChange('event.updated', result.event, req.user!.id);
+    if (result.scheduleChanged) {
+      await notifyEventScheduleChange(result.event, req.user!.id);
+    }
     res.status(200).json({ event: result.event });
   } catch (err) {
     next(err);
@@ -682,6 +689,7 @@ export async function changeStatusHandler(
     await publishEventChange('event.status_changed', result.event, req.user!.id, {
       previousStatus: result.previousStatus,
     });
+    await notifyEventStatusChange(result.event, req.user!.id);
     res.status(200).json({ event: result.event });
   } catch (err) {
     next(err);

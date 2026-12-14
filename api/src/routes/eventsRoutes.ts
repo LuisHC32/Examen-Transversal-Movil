@@ -13,6 +13,10 @@ import {
   listEventsHandler,
   updateEventHandler,
 } from '../controllers/eventsController';
+import {
+  getEventRemindersHandler,
+  putEventRemindersHandler,
+} from '../controllers/notificationsController';
 import { requireAuth } from '../middleware/requireAuth';
 
 export function createEventsRouter(): Router {
@@ -34,6 +38,8 @@ export function createEventsRouter(): Router {
   router.put('/:id/attendance', putAttendanceHandler);
   router.delete('/:id/attendance', deleteAttendanceHandler);
   router.get('/:id/attendees', listAttendeesHandler);
+  router.get('/:id/reminders', getEventRemindersHandler);
+  router.put('/:id/reminders', putEventRemindersHandler);
 
   return router;
 }

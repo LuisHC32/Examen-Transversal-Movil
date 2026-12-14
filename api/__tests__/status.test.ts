@@ -147,5 +147,19 @@ describe('Estados del evento y matriz de transiciones', () => {
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ estado: 'cancelado' });
     expect(transFinal.status).toBe(409);
+
+    // El asistente confirmado recibió notificaciones por los cambios de estado (en_curso y finalizado), no el actor
+    const guestNotifs = await request(app)
+      .get('/notifications')
+      .set('Authorization', `Bearer ${guestToken}`);
+    expect(guestNotifs.status).toBe(200);
+    expect(
+      guestNotifs.body.items.filter((n: { tipo: string }) => n.tipo === 'cambio_estado').length
+    ).toBeGreaterThanOrEqual(2);
+
+    const ownerNotifs = await request(app)
+      .get('/notifications')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(ownerNotifs.body.items).toHaveLength(0);
   });
 });

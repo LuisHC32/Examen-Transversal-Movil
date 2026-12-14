@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { loginUser } from '../src/services/auth';
+import { registerForPushNotifications } from '../src/services/notifications';
 import {
   clearSession,
   getActiveUser,
@@ -98,6 +100,11 @@ describe('Seguridad de sesión y almacenamiento local', () => {
 
     try {
       await loginUser('p@ejemplo.cl', secretPassword);
+      const secretPushToken = 'ExponentPushToken[secreto-dispositivo-999]';
+      (Notifications.getExpoPushTokenAsync as jest.Mock).mockResolvedValueOnce({
+        data: secretPushToken,
+      });
+      await registerForPushNotifications();
 
       const allLogs = [
         ...logSpy.mock.calls.flat(),
@@ -107,6 +114,7 @@ describe('Seguridad de sesión y almacenamiento local', () => {
 
       expect(allLogs).not.toContain(secretPassword);
       expect(allLogs).not.toContain(secretJwt);
+      expect(allLogs).not.toContain(secretPushToken);
     } finally {
       logSpy.mockRestore();
       errSpy.mockRestore();

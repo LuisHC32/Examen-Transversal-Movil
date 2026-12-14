@@ -3,6 +3,12 @@ import { AUTH_MESSAGES } from '../constants/messages';
 import { resetUnauthorizedGuard, setUnauthorizedHandler } from '../services/api';
 import { fetchCurrentUser, loginUser, registerUser } from '../services/auth';
 import { isOnline, listenNetInfo } from '../services/network';
+import {
+  configureNotificationHandler,
+  registerForPushNotifications,
+  unregisterDevicePush,
+} from '../services/notifications';
+import { cancelAllLocalReminders } from '../services/reminders';
 import { clearSession, loadSession, updateStoredUser } from '../services/session';
 import type { AuthUser } from '../types/Preferences';
 import { usePreferences } from './PreferencesContext';
@@ -30,6 +36,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const { reloadPreferences, resetPreferencesInMemory } = usePreferences();
 
   const handleForcedLogout = useCallback(async () => {
+    await cancelAllLocalReminders().catch(() => undefined);
     await clearSession();
     setUserState(null);
     setToken(null);
@@ -38,6 +45,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [resetPreferencesInMemory]);
 
   useEffect(() => {
+    configureNotificationHandler();
     setUnauthorizedHandler(handleForcedLogout);
     const unsubNet = listenNetInfo();
 
@@ -58,6 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               if (mounted) {
                 setUserState(fresh);
               }
+              void registerForPushNotifications();
             } catch {
               // Si falló con 401, el manejador ya cerró sesión; si fue red, conservar caché
             }
@@ -84,6 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(data.token);
       setUserState(data.user);
       await reloadPreferences();
+      void registerForPushNotifications();
     },
     [reloadPreferences]
   );
@@ -95,11 +105,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(data.token);
       setUserState(data.user);
       await reloadPreferences();
+      void registerForPushNotifications();
     },
     [reloadPreferences]
   );
 
   const logout = useCallback(async () => {
+    if (isOnline()) {
+      await unregisterDevicePush();
+    }
+    await cancelAllLocalReminders().catch(() => undefined);
     await clearSession();
     setUserState(null);
     setToken(null);

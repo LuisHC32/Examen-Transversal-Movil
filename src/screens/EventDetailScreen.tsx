@@ -3,19 +3,26 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Card, Dialog, Portal, useTheme } from 'react-native-paper';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
+import { AccessibleChip } from '../components/AccessibleChip';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
 import { EmptyState } from '../components/EmptyState';
 import { LiveRegion } from '../components/LiveRegion';
 import { RsvpSelector } from '../components/RsvpSelector';
 import { StatusChip } from '../components/StatusChip';
-import { A11Y_LABELS, AUTH_MESSAGES, EVENT_MESSAGES } from '../constants/messages';
+import { A11Y_LABELS, AUTH_MESSAGES, CALENDAR_MESSAGES, EVENT_MESSAGES } from '../constants/messages';
 import { useAuth } from '../context/AuthContext';
 import { useEvents } from '../context/EventsContext';
+import { usePreferences } from '../context/PreferencesContext';
 import { ApiError } from '../services/api';
 import { formatDateTimeCL } from '../services/dates';
 import { fetchAttendeesApi, fetchEventByIdApi } from '../services/eventsApi';
 import { isOnline } from '../services/network';
+import {
+  fetchEventRemindersApi,
+  updateEventRemindersApi,
+} from '../services/notifications';
+import { rescheduleLocalReminders } from '../services/reminders';
 import { fromRemoteEvent } from '../services/storage';
 import type { AppTheme } from '../theme/theme';
 import {
@@ -33,7 +40,8 @@ type Props = NativeStackScreenProps<AppStackParamList, 'EventDetail'>;
 export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const theme = useTheme<AppTheme>();
   const { user } = useAuth();
-  const { getEventById, changeStatus, deleteEvent, setAttendance } = useEvents();
+  const { preferences } = usePreferences();
+  const { events, getEventById, changeStatus, deleteEvent, setAttendance } = useEvents();
   const headerRef = useFocusOnMount();
 
   const cachedEvent = getEventById(route.params.eventId);
@@ -41,6 +49,7 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const event = cachedEvent ?? fallbackEvent;
 
   const [attendees, setAttendees] = useState<AttendeeItem[]>([]);
+  const [eventReminders, setEventReminders] = useState<number[]>(preferences.recordatoriosMin);
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -63,6 +72,14 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         .catch(() => {});
     }
   }, [isOwner, event?.remoteId, event?.asistentesConfirmados]);
+
+  useEffect(() => {
+    if (event?.remoteId && isOnline()) {
+      fetchEventRemindersApi(event.remoteId)
+        .then((res) => setEventReminders(res.minutos))
+        .catch(() => {});
+    }
+  }, [event?.remoteId]);
 
   if (!event) {
     return (
@@ -126,6 +143,43 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       navigation.goBack();
     } catch (err) {
       setErrorMessage(err instanceof ApiError ? err.message : 'No se pudo eliminar el evento.');
+    }
+  };
+
+  const handleToggleEventReminder = async (minutos: number) => {
+    if (!user) return;
+    setErrorMessage(null);
+    const isPremium = user.plan === 'premium';
+    let next: number[];
+    if (eventReminders.includes(minutos)) {
+      if (eventReminders.length === 1) return;
+      next = eventReminders.filter((m) => m !== minutos);
+    } else if (!isPremium) {
+      next = [minutos];
+    } else if (eventReminders.length >= 4) {
+      setErrorMessage('Máximo 4 recordatorios por evento.');
+      return;
+    } else {
+      next = [...eventReminders, minutos];
+    }
+
+    try {
+      if (event.remoteId && isOnline()) {
+        const res = await updateEventRemindersApi(event.remoteId, next);
+        next = res.minutos;
+      }
+      setEventReminders(next);
+      await rescheduleLocalReminders({
+        events,
+        preferences,
+        plan: user.plan,
+        perEventMinutes: { [event.id]: next },
+      });
+      setMessage('Recordatorios del evento actualizados.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiError ? err.message : 'No se pudieron actualizar los recordatorios.'
+      );
     }
   };
 
@@ -252,6 +306,56 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               onSelect={(next) => {
                 void handleRsvp(next);
               }}
+            />
+          </View>
+        </Card.Content>
+      </Card>
+
+      <Card
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.colors.surface,
+            borderColor: theme.colors.outline,
+            borderWidth: theme.custom.borderWidth,
+          },
+        ]}
+      >
+        <Card.Content>
+          <AppText
+            variant="titleMedium"
+            accessibilityRole="header"
+            style={styles.sectionHeader}
+          >
+            Recordatorios de este evento
+          </AppText>
+          {user?.plan !== 'premium' ? (
+            <AppText
+              variant="bodySmall"
+              style={[styles.fieldValue, { color: theme.colors.onSurfaceVariant }]}
+            >
+              Plan gratuito: 1 recordatorio por evento. Múltiples antelaciones:{' '}
+              {CALENDAR_MESSAGES.availableInPremium}.
+            </AppText>
+          ) : null}
+          <View style={styles.statusRow}>
+            <AccessibleChip
+              label="24 h"
+              selected={eventReminders.includes(1440)}
+              onPress={() => void handleToggleEventReminder(1440)}
+              testID="detail-rem-1440"
+            />
+            <AccessibleChip
+              label="1 h"
+              selected={eventReminders.includes(60)}
+              onPress={() => void handleToggleEventReminder(60)}
+              testID="detail-rem-60"
+            />
+            <AccessibleChip
+              label="15 min"
+              selected={eventReminders.includes(15)}
+              onPress={() => void handleToggleEventReminder(15)}
+              testID="detail-rem-15"
             />
           </View>
         </Card.Content>

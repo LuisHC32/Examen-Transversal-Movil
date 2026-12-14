@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -19,6 +19,11 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { EventsProvider } from './src/context/EventsContext';
 import { PreferencesProvider, usePreferences } from './src/context/PreferencesContext';
 import { RealtimeProvider } from './src/context/RealtimeContext';
+import { isOnline } from './src/services/network';
+import {
+  attachNotificationListeners,
+  fetchNotificationsApi,
+} from './src/services/notifications';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
@@ -39,6 +44,7 @@ import type {
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const MainTabs = createBottomTabNavigator<MainTabsParamList>();
 const AppStack = createNativeStackNavigator<AppStackParamList>();
+const navigationRef = createNavigationContainerRef<AppStackParamList>();
 
 function AuthNavigator() {
   return (
@@ -69,6 +75,14 @@ function AuthNavigator() {
 
 function MainTabNavigator() {
   const { theme } = usePreferences();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!isOnline()) return;
+    fetchNotificationsApi({ page: 1, limit: 1, soloNoLeidas: true })
+      .then((data) => setUnreadCount(data.unreadCount))
+      .catch(() => {});
+  }, []);
 
   return (
     <MainTabs.Navigator
@@ -128,6 +142,7 @@ function MainTabNavigator() {
           title: NOTIFICATION_MESSAGES.title,
           tabBarLabel: NOTIFICATION_MESSAGES.title,
           tabBarAccessibilityLabel: A11Y_LABELS.tabNotifications,
+          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons
               name="bell-outline"
@@ -212,6 +227,20 @@ function RootNavigator() {
   const { user, loading } = useAuth();
   const { theme } = usePreferences();
 
+  useEffect(() => {
+    if (!user) return;
+    return attachNotificationListeners({
+      onTapEvent: (eventId) => {
+        if (navigationRef.isReady()) {
+          navigationRef.navigate('EventDetail', {
+            eventId: `remote-${eventId}`,
+            remoteId: eventId,
+          });
+        }
+      },
+    });
+  }, [user]);
+
   if (loading) {
     return (
       <View style={[styles.loading, { backgroundColor: theme.colors.background }]}>
@@ -225,7 +254,7 @@ function RootNavigator() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       {user ? <AuthenticatedNavigator /> : <AuthNavigator />}
     </NavigationContainer>
   );

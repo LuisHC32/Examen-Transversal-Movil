@@ -309,4 +309,42 @@ describe('Seguridad de la API (Fase 1)', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('impide IDOR en notificaciones y devuelve 404 en /internal/reminders/run cuando está deshabilitado', async () => {
+    const u1 = await request(app).post('/auth/register').send({
+      nombre: 'Notif 1',
+      email: 'n1@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const u2 = await request(app).post('/auth/register').send({
+      nombre: 'Notif 2',
+      email: 'n2@ejemplo.cl',
+      password: 'Password123!',
+    });
+
+    const testNotif = await request(app)
+      .post('/notifications/test')
+      .set('Authorization', `Bearer ${u1.body.token}`);
+    expect(testNotif.status).toBe(200);
+    const notifId = testNotif.body.notification.id;
+
+    // Usuario 2 no puede marcar como leída la notificación del usuario 1
+    const idorRead = await request(app)
+      .patch(`/notifications/${notifId}/read`)
+      .set('Authorization', `Bearer ${u2.body.token}`);
+    expect(idorRead.status).toBe(404);
+
+    // /internal/reminders/run devuelve 404 cuando ENABLE_DEV_ENDPOINTS=false
+    const prev = process.env.ENABLE_DEV_ENDPOINTS;
+    process.env.ENABLE_DEV_ENDPOINTS = 'false';
+    try {
+      const blocked = await request(app)
+        .post('/internal/reminders/run')
+        .set('Authorization', `Bearer ${u1.body.token}`)
+        .send({});
+      expect(blocked.status).toBe(404);
+    } finally {
+      process.env.ENABLE_DEV_ENDPOINTS = prev;
+    }
+  });
 });

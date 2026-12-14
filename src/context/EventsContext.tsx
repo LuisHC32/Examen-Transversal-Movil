@@ -10,6 +10,7 @@ import {
   unblockBlockedOperations,
 } from '../services/queue';
 import type { RealtimeEnvelope } from '../services/realtime';
+import { rescheduleLocalReminders } from '../services/reminders';
 import {
   fromRemoteEvent,
   generateUuidV4,
@@ -28,6 +29,7 @@ import type {
   RemoteEvent,
 } from '../types/Event';
 import { useAuth } from './AuthContext';
+import { usePreferences } from './PreferencesContext';
 
 export interface EventsContextValue {
   events: LocalEvent[];
@@ -67,6 +69,7 @@ function sortByStartDate(list: LocalEvent[]): LocalEvent[] {
 
 export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
+  const { preferences } = usePreferences();
   const [events, setEvents] = useState<LocalEvent[]>([]);
   const [exploreEvents, setExploreEvents] = useState<LocalEvent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -85,6 +88,15 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     eventsRef.current = events;
   }, [events]);
+
+  useEffect(() => {
+    if (!user) return;
+    void rescheduleLocalReminders({
+      events,
+      preferences,
+      plan: user.plan,
+    });
+  }, [user, events, preferences]);
 
   const clearRetryTimer = useCallback(() => {
     if (retryTimerRef.current) {

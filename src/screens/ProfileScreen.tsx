@@ -8,7 +8,7 @@ import { AccessibleChip } from '../components/AccessibleChip';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
 import { LiveRegion } from '../components/LiveRegion';
-import { AUTH_MESSAGES, PROFILE_MESSAGES } from '../constants/messages';
+import { AUTH_MESSAGES, CALENDAR_MESSAGES, PROFILE_MESSAGES } from '../constants/messages';
 import { useAuth } from '../context/AuthContext';
 import { useEvents } from '../context/EventsContext';
 import { usePreferences } from '../context/PreferencesContext';
@@ -38,10 +38,18 @@ export const ProfileScreen: React.FC = () => {
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [nombre, setNombre] = useState(user?.nombre ?? '');
+  const [customMinutes, setCustomMinutes] = useState('');
+  const [silencioDesde, setSilencioDesde] = useState(preferences.silencioDesde ?? '');
+  const [silencioHasta, setSilencioHasta] = useState(preferences.silencioHasta ?? '');
   const [savingName, setSavingName] = useState(false);
   const [togglingPlan, setTogglingPlan] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSilencioDesde(preferences.silencioDesde ?? '');
+    setSilencioHasta(preferences.silencioHasta ?? '');
+  }, [preferences.silencioDesde, preferences.silencioHasta]);
 
   const loadProfile = useCallback(async () => {
     if (!user || !isOnline()) return;
@@ -103,6 +111,58 @@ export const ProfileScreen: React.FC = () => {
   };
 
   const currentPlan = profile?.plan ?? user?.plan ?? 'free';
+  const maxReminders = currentPlan === 'premium' ? 4 : 1;
+
+  const handleToggleLeadTime = async (minutes: number) => {
+    setErrorMessage(null);
+    const current = preferences.recordatoriosMin;
+    if (current.includes(minutes)) {
+      if (current.length === 1) return;
+      await updatePreferences({ recordatoriosMin: current.filter((m) => m !== minutes) });
+      setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+      return;
+    }
+    if (maxReminders === 1) {
+      await updatePreferences({ recordatoriosMin: [minutes] });
+      setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+      return;
+    }
+    if (current.length >= 4) {
+      setErrorMessage('Puedes elegir un máximo de 4 antelaciones.');
+      return;
+    }
+    await updatePreferences({ recordatoriosMin: [...current, minutes] });
+    setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+  };
+
+  const handleAddCustomLeadTime = async () => {
+    setErrorMessage(null);
+    const val = Number(customMinutes.trim());
+    if (!Number.isInteger(val) || val < 5 || val > 10080) {
+      setErrorMessage('La antelación personalizada debe ser un entero entre 5 y 10080 minutos.');
+      return;
+    }
+    setCustomMinutes('');
+    await handleToggleLeadTime(val);
+  };
+
+  const handleSaveQuietHours = async () => {
+    setErrorMessage(null);
+    const d = silencioDesde.trim();
+    const h = silencioHasta.trim();
+    const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!d && !h) {
+      await updatePreferences({ silencioDesde: null, silencioHasta: null });
+      setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+      return;
+    }
+    if (!hhmm.test(d) || !hhmm.test(h)) {
+      setErrorMessage('Ingresa ambas horas en formato HH:mm (por ejemplo 22:00 y 07:00).');
+      return;
+    }
+    await updatePreferences({ silencioDesde: d, silencioHasta: h });
+    setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+  };
 
   return (
     <ScrollView
@@ -251,6 +311,148 @@ export const ProfileScreen: React.FC = () => {
               />
             </View>
           ) : null}
+        </Card.Content>
+      </Card>
+
+      <Card
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.colors.surface,
+            borderColor: theme.colors.outline,
+            borderWidth: theme.custom.borderWidth,
+          },
+        ]}
+      >
+        <Card.Content>
+          <AppText variant="titleMedium" accessibilityRole="header" style={styles.sectionTitle}>
+            {PROFILE_MESSAGES.notificationsSection}
+          </AppText>
+
+          <View style={styles.switchRow}>
+            <AppText variant="bodyMedium" style={styles.switchLabel}>
+              Notificaciones push activadas
+            </AppText>
+            <Switch
+              value={preferences.pushActivado}
+              onValueChange={async (val) => {
+                await updatePreferences({ pushActivado: val });
+                setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+              }}
+              accessibilityRole="switch"
+              accessibilityLabel="Activar notificaciones push"
+              accessibilityState={{ checked: preferences.pushActivado }}
+              testID="pref-push-enabled"
+            />
+          </View>
+
+          <View style={styles.switchRow}>
+            <AppText variant="bodyMedium" style={styles.switchLabel}>
+              Canal de recordatorios de eventos
+            </AppText>
+            <Switch
+              value={preferences.canalRecordatorios}
+              onValueChange={async (val) => {
+                await updatePreferences({ canalRecordatorios: val });
+                setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+              }}
+              accessibilityRole="switch"
+              accessibilityLabel="Activar canal de recordatorios"
+              accessibilityState={{ checked: preferences.canalRecordatorios }}
+              testID="pref-channel-reminders"
+            />
+          </View>
+
+          <View style={styles.switchRow}>
+            <AppText variant="bodyMedium" style={styles.switchLabel}>
+              Canal de cambios de estado y horario
+            </AppText>
+            <Switch
+              value={preferences.canalCambiosEstado}
+              onValueChange={async (val) => {
+                await updatePreferences({ canalCambiosEstado: val });
+                setStatusMessage(PROFILE_MESSAGES.preferencesSaved);
+              }}
+              accessibilityRole="switch"
+              accessibilityLabel="Activar canal de cambios de estado"
+              accessibilityState={{ checked: preferences.canalCambiosEstado }}
+              testID="pref-channel-status"
+            />
+          </View>
+
+          <AppText variant="labelLarge" style={styles.scaleLabel}>
+            Antelación de recordatorios ({currentPlan === 'premium' ? 'hasta 4' : '1 en plan gratuito'})
+          </AppText>
+          {currentPlan === 'free' ? (
+            <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, marginBottom: 6 }}>
+              Múltiples recordatorios simultáneos: {CALENDAR_MESSAGES.availableInPremium}.
+            </AppText>
+          ) : null}
+          <View style={styles.chipsRow}>
+            <AccessibleChip
+              label="24 h"
+              selected={preferences.recordatoriosMin.includes(1440)}
+              onPress={() => void handleToggleLeadTime(1440)}
+              testID="pref-lead-1440"
+            />
+            <AccessibleChip
+              label="1 h"
+              selected={preferences.recordatoriosMin.includes(60)}
+              onPress={() => void handleToggleLeadTime(60)}
+              testID="pref-lead-60"
+            />
+            <AccessibleChip
+              label="15 min"
+              selected={preferences.recordatoriosMin.includes(15)}
+              onPress={() => void handleToggleLeadTime(15)}
+              testID="pref-lead-15"
+            />
+          </View>
+
+          <TextInput
+            label="Antelación personalizada (5 a 10080 min)"
+            accessibilityLabel="Antelación personalizada en minutos"
+            value={customMinutes}
+            onChangeText={setCustomMinutes}
+            keyboardType="number-pad"
+            mode="outlined"
+            testID="pref-custom-minutes"
+            style={styles.input}
+          />
+          <AppButton
+            label="Aplicar antelación personalizada"
+            mode="outlined"
+            onPress={() => void handleAddCustomLeadTime()}
+            testID="pref-add-custom-minutes"
+          />
+
+          <AppText variant="labelLarge" style={styles.scaleLabel}>
+            Horario de silencio (opcional, HH:mm)
+          </AppText>
+          <TextInput
+            label="Silencio desde (ej. 22:00)"
+            accessibilityLabel="Hora de inicio del horario de silencio"
+            value={silencioDesde}
+            onChangeText={setSilencioDesde}
+            mode="outlined"
+            testID="pref-quiet-from"
+            style={styles.input}
+          />
+          <TextInput
+            label="Silencio hasta (ej. 07:00)"
+            accessibilityLabel="Hora de término del horario de silencio"
+            value={silencioHasta}
+            onChangeText={setSilencioHasta}
+            mode="outlined"
+            testID="pref-quiet-to"
+            style={styles.input}
+          />
+          <AppButton
+            label="Guardar horario de silencio"
+            mode="outlined"
+            onPress={() => void handleSaveQuietHours()}
+            testID="pref-save-quiet"
+          />
         </Card.Content>
       </Card>
 

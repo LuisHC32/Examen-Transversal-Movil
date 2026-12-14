@@ -143,4 +143,49 @@ describe('Planes free y premium', () => {
       process.env.ENABLE_PLAN_TOGGLE = prev;
     }
   });
+
+  it('limita recordatorios por evento a 1 en free y permite hasta 4 en premium', async () => {
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'Rem',
+      email: 'rem@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const token = reg.body.token as string;
+    const start = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    const end = new Date(Date.now() + 50 * 3600 * 1000).toISOString();
+
+    const ev = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ titulo: 'Con recordatorios', startsAt: start, endsAt: end });
+    const eventId = ev.body.event.id;
+
+    // Free con 2 antelaciones -> 403 PREMIUM_REQUERIDO
+    const blocked = await request(app)
+      .put(`/events/${eventId}/reminders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ minutos: [1440, 60] });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.codigo).toBe('PREMIUM_REQUERIDO');
+
+    // Free con 1 antelación -> 200
+    const freeOk = await request(app)
+      .put(`/events/${eventId}/reminders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ minutos: [30] });
+    expect(freeOk.status).toBe(200);
+
+    // Premium con 3 antelaciones -> 200
+    await request(app)
+      .put('/users/me/plan')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'premium' });
+
+    const premOk = await request(app)
+      .put(`/events/${eventId}/reminders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ minutos: [1440, 60, 15] });
+    expect(premOk.status).toBe(200);
+    expect(premOk.body.minutos).toEqual([1440, 60, 15]);
+  });
 });
