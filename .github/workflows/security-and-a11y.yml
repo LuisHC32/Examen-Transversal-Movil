@@ -1,0 +1,69 @@
+name: Seguridad y accesibilidad
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Lunes a las 09:00 hora de Santiago de Chile (UTC-3 -> 12:00 UTC)
+    - cron: '0 12 * * 1'
+
+jobs:
+  app:
+    name: App (tipos, pruebas y auditoría)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run security:test
+      - run: npm run audit
+
+  api:
+    name: API (migración, tipos, pruebas y auditoría)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: eventos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/eventos_test
+      JWT_SECRET: secreto-de-integracion-continua-muy-largo-1234567890
+      JWT_EXPIRES_IN: 7d
+      CORS_ORIGIN: http://localhost:8081
+      PUSH_MODE: simulado
+      TOKEN_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      ENABLE_PLAN_TOGGLE: 'true'
+      ENABLE_DEV_ENDPOINTS: 'true'
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npm run migrate
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run security:test
+      - run: npm run audit

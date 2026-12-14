@@ -1,0 +1,217 @@
+import React from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { PaperProvider } from 'react-native-paper';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { A11Y_LABELS, AUTH_MESSAGES, CALENDAR_MESSAGES, EVENT_MESSAGES, NOTIFICATION_MESSAGES, PROFILE_MESSAGES } from './src/constants/messages';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { PreferencesProvider, usePreferences } from './src/context/PreferencesContext';
+import { LoginScreen } from './src/screens/LoginScreen';
+import { RegisterScreen } from './src/screens/RegisterScreen';
+import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
+import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
+import { EventListScreen } from './src/screens/EventListScreen';
+import { ExploreScreen } from './src/screens/ExploreScreen';
+import { NotificationsScreen } from './src/screens/NotificationsScreen';
+import { CalendarsScreen } from './src/screens/CalendarsScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
+import type { AuthStackParamList, MainTabsParamList } from './src/types/navigation';
+
+const AuthStack = createNativeStackNavigator<AuthStackParamList>();
+const MainTabs = createBottomTabNavigator<MainTabsParamList>();
+
+function AuthNavigator() {
+  return (
+    <AuthStack.Navigator>
+      <AuthStack.Screen
+        name="Login"
+        component={LoginScreen}
+        options={{ title: AUTH_MESSAGES.loginTitle }}
+      />
+      <AuthStack.Screen
+        name="Register"
+        component={RegisterScreen}
+        options={{ title: AUTH_MESSAGES.registerTitle }}
+      />
+      <AuthStack.Screen
+        name="ForgotPassword"
+        component={ForgotPasswordScreen}
+        options={{ title: AUTH_MESSAGES.forgotTitle }}
+      />
+      <AuthStack.Screen
+        name="ResetPassword"
+        component={ResetPasswordScreen}
+        options={{ title: AUTH_MESSAGES.resetTitle }}
+      />
+    </AuthStack.Navigator>
+  );
+}
+
+function MainTabNavigator() {
+  const { theme } = usePreferences();
+
+  return (
+    <MainTabs.Navigator
+      screenOptions={{
+        tabBarActiveTintColor: theme.colors.primary,
+        tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
+        tabBarStyle: {
+          backgroundColor: theme.colors.surface,
+          borderTopColor: theme.colors.outline,
+        },
+        headerStyle: {
+          backgroundColor: theme.colors.surface,
+        },
+        headerTintColor: theme.colors.onSurface,
+      }}
+    >
+      <MainTabs.Screen
+        name="MisEventos"
+        component={EventListScreen}
+        options={{
+          title: EVENT_MESSAGES.myEventsTitle,
+          tabBarLabel: EVENT_MESSAGES.myEventsTitle,
+          tabBarAccessibilityLabel: A11Y_LABELS.tabMyEvents,
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons
+              name="calendar-check"
+              color={color}
+              size={size}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          ),
+        }}
+      />
+      <MainTabs.Screen
+        name="Explorar"
+        component={ExploreScreen}
+        options={{
+          title: EVENT_MESSAGES.exploreTitle,
+          tabBarLabel: 'Explorar',
+          tabBarAccessibilityLabel: A11Y_LABELS.tabExplore,
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons
+              name="compass-outline"
+              color={color}
+              size={size}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          ),
+        }}
+      />
+      <MainTabs.Screen
+        name="Notificaciones"
+        component={NotificationsScreen}
+        options={{
+          title: NOTIFICATION_MESSAGES.title,
+          tabBarLabel: NOTIFICATION_MESSAGES.title,
+          tabBarAccessibilityLabel: A11Y_LABELS.tabNotifications,
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons
+              name="bell-outline"
+              color={color}
+              size={size}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          ),
+        }}
+      />
+      <MainTabs.Screen
+        name="Calendarios"
+        component={CalendarsScreen}
+        options={{
+          title: CALENDAR_MESSAGES.title,
+          tabBarLabel: CALENDAR_MESSAGES.title,
+          tabBarAccessibilityLabel: A11Y_LABELS.tabCalendars,
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons
+              name="calendar-sync"
+              color={color}
+              size={size}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          ),
+        }}
+      />
+      <MainTabs.Screen
+        name="Perfil"
+        component={ProfileScreen}
+        options={{
+          title: PROFILE_MESSAGES.title,
+          tabBarLabel: PROFILE_MESSAGES.title,
+          tabBarAccessibilityLabel: A11Y_LABELS.tabProfile,
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons
+              name="account-circle-outline"
+              color={color}
+              size={size}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          ),
+        }}
+      />
+    </MainTabs.Navigator>
+  );
+}
+
+function RootNavigator() {
+  const { user, loading } = useAuth();
+  const { theme } = usePreferences();
+
+  if (loading) {
+    return (
+      <View style={[styles.loading, { backgroundColor: theme.colors.background }]}>
+        <ActivityIndicator
+          size="large"
+          color={theme.colors.primary}
+          accessibilityLabel="Cargando sesión"
+        />
+      </View>
+    );
+  }
+
+  return (
+    <NavigationContainer>
+      {user ? <MainTabNavigator /> : <AuthNavigator />}
+    </NavigationContainer>
+  );
+}
+
+function ThemedApp() {
+  const { theme } = usePreferences();
+  return (
+    <PaperProvider theme={theme}>
+      <StatusBar style="dark" />
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
+    </PaperProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <PreferencesProvider>
+        <ThemedApp />
+      </PreferencesProvider>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

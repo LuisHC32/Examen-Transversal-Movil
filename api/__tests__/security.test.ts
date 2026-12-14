@@ -1,0 +1,190 @@
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { createApp } from '../src/app';
+import { getJwtSecret } from '../src/config';
+import { pool } from '../src/db/pool';
+import { closeTestPool, ensureTestDatabase, resetDatabase } from './helpers/db';
+
+beforeAll(async () => {
+  await ensureTestDatabase();
+});
+
+beforeEach(async () => {
+  await resetDatabase();
+});
+
+afterAll(async () => {
+  await closeTestPool();
+});
+
+describe('Seguridad de la API (Fase 1)', () => {
+  const app = createApp({ authRateLimitMax: 100 });
+
+  it('rechaza acceso sin token con 401 "Autenticación requerida."', async () => {
+    const res = await request(app).get('/auth/me');
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Autenticación requerida.' });
+  });
+
+  it('rechaza token malformado, vencido, firmado con otro secreto y con alg: "none"', async () => {
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'Usuario Seguro',
+      email: 'seguro@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const userId = String(reg.body.user.id);
+
+    const malformed = await request(app)
+      .get('/auth/me')
+      .set('Authorization', 'Bearer token.no.valido');
+    expect(malformed.status).toBe(401);
+
+    const expired = jwt.sign({ sub: userId }, getJwtSecret(), {
+      algorithm: 'HS256',
+      expiresIn: -10,
+    });
+    const expRes = await request(app).get('/auth/me').set('Authorization', `Bearer ${expired}`);
+    expect(expRes.status).toBe(401);
+
+    const otherSecret = jwt.sign({ sub: userId }, 'otro-secreto-completamente-distinto-12345', {
+      algorithm: 'HS256',
+      expiresIn: '1h',
+    });
+    const otherRes = await request(app)
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${otherSecret}`);
+    expect(otherRes.status).toBe(401);
+
+    const headerNone = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString(
+      'base64url'
+    );
+    const payloadNone = Buffer.from(JSON.stringify({ sub: userId })).toString('base64url');
+    const noneToken = `${headerNone}.${payloadNone}.`;
+    const noneRes = await request(app).get('/auth/me').set('Authorization', `Bearer ${noneToken}`);
+    expect(noneRes.status).toBe(401);
+  });
+
+  it('impide mass assignment de plan en registro y actualización de perfil', async () => {
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'Atacante',
+      email: 'atacante@ejemplo.cl',
+      password: 'Password123!',
+      plan: 'premium',
+      id: 9999,
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.user.plan).toBe('free');
+
+    const patch = await request(app)
+      .patch('/users/me')
+      .set('Authorization', `Bearer ${reg.body.token}`)
+      .send({
+        nombre: 'Nombre Legítimo',
+        plan: 'premium',
+        email: 'otro@ejemplo.cl',
+      });
+    expect(patch.status).toBe(200);
+    expect(patch.body.user.nombre).toBe('Nombre Legítimo');
+    expect(patch.body.user.plan).toBe('free');
+    expect(patch.body.user.email).toBe('atacante@ejemplo.cl');
+  });
+
+  it('resiste cargas de SQL injection en email y registro sin romper tablas', async () => {
+    const sqli = await request(app).post('/auth/login').send({
+      email: "' OR 1=1 --",
+      password: "'; DROP TABLE users; --",
+    });
+    expect(sqli.status).toBe(401);
+
+    const reg = await request(app).post('/auth/register').send({
+      nombre: "'; DROP TABLE users; --",
+      email: 'normal@ejemplo.cl',
+      password: 'Password123!',
+    });
+    expect(reg.status).toBe(201);
+
+    const count = await pool.query<{ total: string }>('SELECT COUNT(*)::text AS total FROM users');
+    expect(Number(count.rows[0].total)).toBe(1);
+  });
+
+  it('incluye cabeceras de Helmet y aplica lista blanca de CORS', async () => {
+    const allowed = await request(app).get('/health').set('Origin', 'http://localhost:8081');
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers['x-content-type-options']).toBe('nosniff');
+    expect(allowed.headers['access-control-allow-origin']).toBe('http://localhost:8081');
+
+    const blocked = await request(app).get('/health').set('Origin', 'https://sitio-malicioso.evil');
+    expect(blocked.status).toBe(200);
+    expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('rechaza cuerpos mayores a 50 kb con 413 y JSON malformado con 400', async () => {
+    const big = 'a'.repeat(60 * 1024);
+    const tooLarge = await request(app)
+      .post('/auth/register')
+      .send({ nombre: big, email: 'a@b.cl', password: 'Password123!' });
+    expect(tooLarge.status).toBe(413);
+
+    const badJson = await request(app)
+      .post('/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{"email": "roto"');
+    expect(badJson.status).toBe(400);
+    expect(badJson.body.error).toEqual(expect.any(String));
+  });
+
+  it('aplica rate limit de 10 intentos en login devolviendo 429 en el intento 11', async () => {
+    const limitedApp = createApp({ authRateLimitMax: 10 });
+    for (let i = 0; i < 10; i += 1) {
+      const res = await request(limitedApp).post('/auth/login').send({
+        email: 'nadie@ejemplo.cl',
+        password: 'Password123!',
+      });
+      expect(res.status).toBe(401);
+    }
+
+    const eleventh = await request(limitedApp).post('/auth/login').send({
+      email: 'nadie@ejemplo.cl',
+      password: 'Password123!',
+    });
+    expect(eleventh.status).toBe(429);
+    expect(eleventh.body.error).toEqual(expect.any(String));
+  });
+
+  it('responde 404 en PUT /users/me/plan cuando ENABLE_PLAN_TOGGLE está desactivado', async () => {
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'Prueba Plan',
+      email: 'plan@ejemplo.cl',
+      password: 'Password123!',
+    });
+
+    const prev = process.env.ENABLE_PLAN_TOGGLE;
+    process.env.ENABLE_PLAN_TOGGLE = 'false';
+    try {
+      const res = await request(app)
+        .put('/users/me/plan')
+        .set('Authorization', `Bearer ${reg.body.token}`)
+        .send({ plan: 'premium' });
+      expect(res.status).toBe(404);
+    } finally {
+      process.env.ENABLE_PLAN_TOGGLE = prev;
+    }
+  });
+
+  it('devuelve 500 genérico sin stack ni detalles internos ante error inesperado', async () => {
+    const spy = jest
+      .spyOn(pool, 'query')
+      .mockImplementationOnce(() => Promise.reject(new Error('Falla secreta de BD')) as never);
+    try {
+      const res = await request(app).post('/auth/login').send({
+        email: 'alguien@ejemplo.cl',
+        password: 'Password123!',
+      });
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({ error: 'Error interno del servidor' });
+      expect(JSON.stringify(res.body)).not.toMatch(/stack|Falla secreta/i);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
