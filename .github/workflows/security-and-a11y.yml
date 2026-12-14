@@ -12,7 +12,7 @@ on:
 
 jobs:
   app:
-    name: App (tipos, pruebas y auditoría)
+    name: App (tipos, pruebas, accesibilidad, web y auditoría)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +24,9 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run security:test
+      - run: npm run a11y:test
+      - run: npx expo export --platform web
+      - run: npm run a11y:audit
       - run: npm run audit
 
   api:

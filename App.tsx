@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -7,6 +7,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useKeyboardShortcuts } from './src/a11y/useKeyboardShortcuts';
+import { ShortcutsHelpDialog } from './src/components/ShortcutsHelpDialog';
 import {
   A11Y_LABELS,
   AUTH_MESSAGES,
@@ -225,7 +227,32 @@ function AuthenticatedNavigator() {
 
 function RootNavigator() {
   const { user, loading } = useAuth();
-  const { theme } = usePreferences();
+  const { theme, preferences } = usePreferences();
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+
+  const shortcutHandlers = useMemo(
+    () => ({
+      onNewEvent: () => {
+        if (user && navigationRef.isReady()) {
+          navigationRef.navigate('EventForm');
+        }
+      },
+      onGoTab: (tab: keyof MainTabsParamList) => {
+        if (user && navigationRef.isReady()) {
+          navigationRef.navigate('MainTabs', { screen: tab });
+        }
+      },
+      onOpenHelp: () => {
+        if (user) setShortcutsHelpOpen(true);
+      },
+      onEscape: () => {
+        setShortcutsHelpOpen(false);
+      },
+    }),
+    [user]
+  );
+
+  useKeyboardShortcuts(shortcutHandlers, Boolean(user) && preferences.atajosTeclado);
 
   useEffect(() => {
     if (!user) return;
@@ -254,9 +281,15 @@ function RootNavigator() {
   }
 
   return (
-    <NavigationContainer ref={navigationRef}>
-      {user ? <AuthenticatedNavigator /> : <AuthNavigator />}
-    </NavigationContainer>
+    <>
+      <NavigationContainer ref={navigationRef}>
+        {user ? <AuthenticatedNavigator /> : <AuthNavigator />}
+      </NavigationContainer>
+      <ShortcutsHelpDialog
+        visible={shortcutsHelpOpen}
+        onDismiss={() => setShortcutsHelpOpen(false)}
+      />
+    </>
   );
 }
 
