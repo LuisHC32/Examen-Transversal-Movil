@@ -199,7 +199,7 @@ export async function presentLocalNotification(item: NotificationItem): Promise<
       return false;
     }
 
-    await setupNotificationChannels();
+    const channelsReady = await setupNotificationChannels();
     if (item.dedupeKey) {
       rememberPresentedLocalKey(item.dedupeKey);
     }
@@ -217,10 +217,10 @@ export async function presentLocalNotification(item: NotificationItem): Promise<
           dedupeKey: item.dedupeKey,
         },
       },
-      trigger: Platform.OS === 'android' ? { channelId } : null,
+      trigger: Platform.OS === 'android' && channelsReady ? { channelId } : null,
     });
     if (typeof __DEV__ !== 'undefined' && __DEV__ && process.env.NODE_ENV !== 'test') {
-      console.log('[notifications] local presentada:', scheduledId, channelId);
+      console.log('[notifications] local presentada:', scheduledId, channelsReady ? channelId : 'fallback');
     }
     return true;
   } catch (err) {
@@ -286,28 +286,34 @@ export function configureNotificationHandler(): void {
   });
 }
 
-export async function setupNotificationChannels(): Promise<void> {
-  if (Platform.OS !== 'android') return;
+export async function setupNotificationChannels(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
 
-  await Notifications.setNotificationChannelAsync('recordatorios', {
-    name: 'Recordatorios de eventos',
-    importance: Notifications.AndroidImportance.MAX,
-    vibrationPattern: [0, 250, 250, 250],
-    enableVibrate: true,
-    showBadge: true,
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
-    sound: 'default',
-  });
+  try {
+    await Notifications.setNotificationChannelAsync('recordatorios', {
+      name: 'Recordatorios de eventos',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      enableVibrate: true,
+      showBadge: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
+    });
 
-  await Notifications.setNotificationChannelAsync('cambios_estado', {
-    name: 'Cambios de estado y horario',
-    importance: Notifications.AndroidImportance.MAX,
-    vibrationPattern: [0, 250, 250, 250],
-    enableVibrate: true,
-    showBadge: true,
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
-    sound: 'default',
-  });
+    await Notifications.setNotificationChannelAsync('cambios_estado', {
+      name: 'Cambios de estado y horario',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      enableVibrate: true,
+      showBadge: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
+    });
+    return true;
+  } catch (err) {
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && process.env.NODE_ENV !== 'test') {
+      console.warn('[notifications] Canal Android no disponible, usando canal por defecto:', err);
+    }
+    return false;
+  }
 }
 
 export async function getOrCreateDeviceId(): Promise<string> {
