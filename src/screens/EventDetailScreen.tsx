@@ -41,6 +41,7 @@ import {
   AttendanceStatus,
   AttendeeItem,
   EventStatus,
+  EventVisibility,
   getAllowedTransitions,
   isFinalEventStatus,
   LocalEvent,
@@ -60,8 +61,15 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const { user } = useAuth();
   const { preferences } = usePreferences();
-  const { events, exploreEvents, getEventById, changeStatus, deleteEvent, setAttendance } =
-    useEvents();
+  const {
+    events,
+    exploreEvents,
+    getEventById,
+    updateEvent,
+    changeStatus,
+    deleteEvent,
+    setAttendance,
+  } = useEvents();
   const headerRef = useFocusOnMount();
   const backFocus = useFocusRing();
   const shareTopFocus = useFocusRing();
@@ -69,7 +77,6 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const shareBtnFocus = useFocusRing();
   const icsBtnFocus = useFocusRing();
   const deleteBtnFocus = useFocusRing();
-  const quickPublishFocus = useFocusRing();
   const quickStatusFocus = useFocusRing();
 
   const cachedEvent = getEventById(route.params.eventId);
@@ -212,6 +219,15 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const handleStatusChange = async (nextStatus: EventStatus) => {
     setStatusDialogOpen(false);
+    if (nextStatus === event.estado) return;
+    if (
+      event.estado === 'publicado' &&
+      nextStatus === 'borrador' &&
+      event.asistentesConfirmados > 0
+    ) {
+      setErrorMessage('No se puede volver a borrador porque ya hay asistentes confirmados.');
+      return;
+    }
     setErrorMessage(null);
     try {
       const updated = await changeStatus(event.id, nextStatus);
@@ -222,6 +238,26 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     } catch (err) {
       setErrorMessage(
         err instanceof ApiError ? err.message : 'No se pudo cambiar el estado del evento.'
+      );
+    }
+  };
+
+  const handleVisibilityChange = async (nextVisibility: EventVisibility) => {
+    if (nextVisibility === event.visibilidad || isFinal) return;
+    setErrorMessage(null);
+    try {
+      const updated = await updateEvent(event.id, { visibilidad: nextVisibility });
+      if (updated) {
+        setFallbackEvent(updated);
+      }
+      setMessage(
+        nextVisibility === 'publico'
+          ? 'La visibilidad ahora es «Público»'
+          : 'La visibilidad ahora es «Privado»'
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiError ? err.message : 'No se pudo cambiar la visibilidad del evento.'
       );
     }
   };
@@ -336,56 +372,75 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             {event.titulo}
           </AppText>
 
-          {isOwner && allowedTransitions.length > 0 ? (
-            event.estado === 'borrador' ? (
-              <View
-                style={[
-                  styles.heroStatusBanner,
-                  {
-                    backgroundColor: theme.custom.surfaceContainerLow,
-                    borderRadius: theme.custom.altoContraste ? 10 : 16,
-                    borderColor: theme.custom.altoContraste ? theme.colors.outline : subtleBorderColor,
-                    borderWidth: theme.custom.borderWidth,
-                  },
-                ]}
-              >
-                <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                  Este evento está en borrador. Publícalo para habilitar recordatorios y
-                  confirmaciones.
-                </AppText>
-                <View style={styles.heroStatusActions}>
-                  <Pressable
-                    onPress={() => {
-                      void handleStatusChange('publicado');
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Publicar evento"
-                    testID="detail-quick-publish"
-                    {...quickPublishFocus.focusHandlers}
-                    style={({ pressed }) => [
-                      styles.quickPublishBtn,
+          {isOwner && !isFinal ? (
+            <View style={styles.heroControlsSection}>
+              {event.estado === 'borrador' || event.estado === 'publicado' ? (
+                <View style={styles.controlGroup}>
+                  <AppText
+                    variant="labelMedium"
+                    style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
+                  >
+                    Estado del evento
+                  </AppText>
+                  <View
+                    style={[
+                      styles.segmentedTrack,
                       {
-                        backgroundColor: theme.colors.primary,
-                        opacity: pressed ? 0.88 : 1,
+                        backgroundColor: theme.custom.surfaceContainerLow,
+                        borderColor: subtleBorderColor,
+                        borderWidth: theme.custom.borderWidth,
                       },
-                      quickPublishFocus.focusRingStyle,
                     ]}
                   >
-                    <MaterialCommunityIcons
-                      name="send-check-outline"
-                      size={18}
-                      color={theme.colors.onPrimary}
-                      accessible={false}
-                      importantForAccessibility="no"
-                    />
-                    <AppText
-                      variant="labelLarge"
-                      style={[styles.quickActionLabel, { color: theme.colors.onPrimary }]}
-                    >
-                      Publicar evento
-                    </AppText>
-                  </Pressable>
-
+                    {(['borrador', 'publicado'] as const).map((st) => {
+                      const selected = event.estado === st;
+                      const label = EVENT_MESSAGES.statusLabels[st];
+                      return (
+                        <Pressable
+                          key={st}
+                          onPress={() => {
+                            void handleStatusChange(st);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Estado ${label}`}
+                          accessibilityState={{ selected }}
+                          testID={`detail-status-${st}`}
+                          style={({ pressed }) => [
+                            styles.segmentOption,
+                            {
+                              backgroundColor: selected
+                                ? theme.colors.primary
+                                : pressed
+                                  ? theme.custom.surfaceContainer
+                                  : 'transparent',
+                            },
+                          ]}
+                        >
+                          <AppText
+                            variant="labelMedium"
+                            style={[
+                              styles.segmentLabel,
+                              {
+                                color: selected
+                                  ? theme.colors.onPrimary
+                                  : theme.colors.onSurfaceVariant,
+                              },
+                            ]}
+                          >
+                            {label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                    {event.estado === 'publicado'
+                      ? 'El evento está publicado con recordatorios y confirmaciones activas.'
+                      : 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'}
+                  </AppText>
+                </View>
+              ) : allowedTransitions.length > 0 ? (
+                <View style={styles.quickStatusWrap}>
                   <Pressable
                     onPress={() => setStatusDialogOpen(true)}
                     accessibilityRole="button"
@@ -398,7 +453,7 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                       {
                         backgroundColor: pressed
                           ? theme.custom.surfaceContainer
-                          : theme.colors.surface,
+                          : theme.custom.surfaceContainerLow,
                         borderColor: subtleBorderColor,
                         borderWidth: theme.custom.borderWidth,
                       },
@@ -414,50 +469,78 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     />
                     <AppText
                       variant="labelMedium"
-                      style={[styles.quickActionLabel, { color: theme.colors.onSurface }]}
+                      style={[styles.quickActionLabel, { color: theme.colors.primary }]}
                     >
                       Cambiar estado
                     </AppText>
                   </Pressable>
                 </View>
-              </View>
-            ) : (
-              <View style={styles.quickStatusWrap}>
-                <Pressable
-                  onPress={() => setStatusDialogOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={A11Y_LABELS.changeStatus}
-                  accessibilityHint={A11Y_LABELS.changeStatusHint}
-                  testID="detail-quick-status"
-                  {...quickStatusFocus.focusHandlers}
-                  style={({ pressed }) => [
-                    styles.quickStatusBtn,
+              ) : null}
+
+              <View style={styles.controlGroup}>
+                <AppText
+                  variant="labelMedium"
+                  style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
+                >
+                  Visibilidad
+                </AppText>
+                <View
+                  style={[
+                    styles.segmentedTrack,
                     {
-                      backgroundColor: pressed
-                        ? theme.custom.surfaceContainer
-                        : theme.custom.surfaceContainerLow,
+                      backgroundColor: theme.custom.surfaceContainerLow,
                       borderColor: subtleBorderColor,
                       borderWidth: theme.custom.borderWidth,
                     },
-                    quickStatusFocus.focusRingStyle,
                   ]}
                 >
-                  <MaterialCommunityIcons
-                    name="swap-horizontal"
-                    size={18}
-                    color={theme.colors.primary}
-                    accessible={false}
-                    importantForAccessibility="no"
-                  />
-                  <AppText
-                    variant="labelMedium"
-                    style={[styles.quickActionLabel, { color: theme.colors.primary }]}
-                  >
-                    Cambiar estado
-                  </AppText>
-                </Pressable>
+                  {(
+                    [
+                      { value: 'privado', label: 'Privado' },
+                      { value: 'publico', label: 'Público' },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = event.visibilidad === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => {
+                          void handleVisibilityChange(opt.value);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Visibilidad ${opt.label}`}
+                        accessibilityState={{ selected }}
+                        testID={`detail-vis-${opt.value}`}
+                        style={({ pressed }) => [
+                          styles.segmentOption,
+                          {
+                            backgroundColor: selected
+                              ? theme.colors.primary
+                              : pressed
+                                ? theme.custom.surfaceContainer
+                                : 'transparent',
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="labelMedium"
+                          style={[
+                            styles.segmentLabel,
+                            {
+                              color: selected
+                                ? theme.colors.onPrimary
+                                : theme.colors.onSurfaceVariant,
+                            },
+                          ]}
+                        >
+                          {opt.label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
-            )
+            </View>
           ) : null}
 
           <View
@@ -1123,25 +1206,29 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: -0.15,
   },
-  heroStatusBanner: {
-    padding: 12,
-    gap: 10,
+  heroControlsSection: {
+    gap: 14,
   },
-  heroStatusActions: {
+  controlGroup: {
+    gap: 6,
+  },
+  segmentedTrack: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  quickPublishBtn: {
-    flexGrow: 1,
-    minHeight: MIN_TOUCH,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    padding: 4,
     borderRadius: 9999,
-    flexDirection: 'row',
+    gap: 4,
+  },
+  segmentOption: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 14,
+    borderRadius: 9999,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+  },
+  segmentLabel: {
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   quickStatusBtn: {
     minHeight: MIN_TOUCH,
