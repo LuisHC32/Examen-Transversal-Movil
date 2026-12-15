@@ -14,13 +14,25 @@ const MAX_SHOWN_KEYS = 200;
 
 const shownDedupeKeys = new Set<string>();
 const presentedLocalKeys = new Set<string>();
+const presentedBannerKeys = new Set<string>();
 let shownKeysLoaded = false;
+
+export interface TopNotificationBannerItem {
+  id: string;
+  titulo: string;
+  cuerpo: string;
+  tipo: 'recordatorio' | 'cambio_estado' | 'prueba';
+  eventId: number | null;
+  dedupeKey?: string;
+}
 
 type IncomingNotificationListener = (item: NotificationItem) => void;
 type UnreadCountListener = (count: number) => void;
+type BannerNotificationListener = (item: TopNotificationBannerItem) => void;
 
 const incomingListeners = new Set<IncomingNotificationListener>();
 const unreadCountListeners = new Set<UnreadCountListener>();
+const bannerListeners = new Set<BannerNotificationListener>();
 
 export function subscribeIncomingNotifications(
   listener: IncomingNotificationListener
@@ -53,6 +65,37 @@ export function emitUnreadCount(count: number): void {
   for (const listener of unreadCountListeners) {
     try {
       listener(safeCount);
+    } catch {
+      // No propagar errores de suscriptores de UI
+    }
+  }
+}
+
+export function subscribeBannerNotifications(
+  listener: BannerNotificationListener
+): () => void {
+  bannerListeners.add(listener);
+  return () => {
+    bannerListeners.delete(listener);
+  };
+}
+
+export function emitBannerNotification(item: TopNotificationBannerItem): void {
+  const key = item.dedupeKey || item.id;
+  if (key && presentedBannerKeys.has(key)) {
+    return;
+  }
+  if (key) {
+    presentedBannerKeys.add(key);
+    while (presentedBannerKeys.size > MAX_SHOWN_KEYS) {
+      const first = presentedBannerKeys.values().next().value as string | undefined;
+      if (!first) break;
+      presentedBannerKeys.delete(first);
+    }
+  }
+  for (const listener of bannerListeners) {
+    try {
+      listener(item);
     } catch {
       // No propagar errores de suscriptores de UI
     }
@@ -121,6 +164,7 @@ async function rememberShownKey(key: string): Promise<void> {
 export function resetShownDedupeKeysForTest(): void {
   shownDedupeKeys.clear();
   presentedLocalKeys.clear();
+  presentedBannerKeys.clear();
   shownKeysLoaded = false;
 }
 
@@ -161,11 +205,12 @@ export async function presentLocalNotification(item: NotificationItem): Promise<
     }
 
     const channelId = item.tipo === 'cambio_estado' ? 'cambios_estado' : 'recordatorios';
-    await Notifications.scheduleNotificationAsync({
+    const scheduledId = await Notifications.scheduleNotificationAsync({
       content: {
         title: item.titulo,
         body: item.cuerpo,
         sound: 'default',
+        priority: Notifications.AndroidNotificationPriority?.MAX ?? 'max',
         data: {
           tipo: item.tipo,
           eventId: item.eventId,
@@ -174,8 +219,14 @@ export async function presentLocalNotification(item: NotificationItem): Promise<
       },
       trigger: Platform.OS === 'android' ? { channelId } : null,
     });
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && process.env.NODE_ENV !== 'test') {
+      console.log('[notifications] local presentada:', scheduledId, channelId);
+    }
     return true;
-  } catch {
+  } catch (err) {
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && process.env.NODE_ENV !== 'test') {
+      console.warn('[notifications] Error al presentar notificación local:', err);
+    }
     return false;
   }
 }
@@ -187,6 +238,14 @@ export async function handleRealtimeNotificationCreated(
   if (item.pushEstado === 'omitida' || item.pushEstado === 'diferida') {
     return;
   }
+  emitBannerNotification({
+    id: String(item.id),
+    titulo: item.titulo,
+    cuerpo: item.cuerpo,
+    tipo: item.tipo,
+    eventId: item.eventId,
+    dedupeKey: item.dedupeKey,
+  });
   await presentLocalNotification(item);
 }
 
@@ -217,6 +276,7 @@ export async function handleIncomingNotificationDecision(
     shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
+    priority: Notifications.AndroidNotificationPriority?.MAX ?? 'max',
   };
 }
 
@@ -231,15 +291,21 @@ export async function setupNotificationChannels(): Promise<void> {
 
   await Notifications.setNotificationChannelAsync('recordatorios', {
     name: 'Recordatorios de eventos',
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 250, 250, 250],
+    enableVibrate: true,
+    showBadge: true,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
     sound: 'default',
   });
 
   await Notifications.setNotificationChannelAsync('cambios_estado', {
     name: 'Cambios de estado y horario',
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 250, 250, 250],
+    enableVibrate: true,
+    showBadge: true,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
     sound: 'default',
   });
 }
