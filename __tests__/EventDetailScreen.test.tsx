@@ -97,7 +97,7 @@ describe('EventDetailScreen', () => {
     expect(screen.getByTestId('rsvp-no_asistire')).toBeTruthy();
   });
 
-  it('permite publicar rápidamente un borrador desde la tarjeta superior', async () => {
+  it('permite alternar Estado (Borrador/Publicado) y Visibilidad (Privado/Público) desde la tarjeta superior', async () => {
     const screen = await render(
       <PreferencesProvider>
         <PaperProvider theme={normalTheme}>
@@ -119,14 +119,20 @@ describe('EventDetailScreen', () => {
       </PreferencesProvider>
     );
 
-    await waitFor(() => expect(screen.getByTestId('detail-quick-publish')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('detail-status-publicado')).toBeTruthy());
+    expect(screen.getByTestId('detail-status-borrador').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('detail-vis-publico').props.accessibilityState.selected).toBe(true);
 
-    await fireEvent.press(screen.getByTestId('detail-quick-publish'));
-
+    await fireEvent.press(screen.getByTestId('detail-status-publicado'));
     await waitFor(() => {
-      expect(screen.getByText('Publicado')).toBeTruthy();
-      expect(screen.queryByTestId('detail-quick-publish')).toBeNull();
-      expect(screen.getByTestId('detail-quick-status')).toBeTruthy();
+      expect(screen.getByTestId('detail-status-publicado').props.accessibilityState.selected).toBe(
+        true
+      );
+    });
+
+    await fireEvent.press(screen.getByTestId('detail-vis-privado'));
+    await waitFor(() => {
+      expect(screen.getByTestId('detail-vis-privado').props.accessibilityState.selected).toBe(true);
     });
   });
 });
