@@ -96,4 +96,37 @@ describe('EventDetailScreen', () => {
     expect(screen.getByTestId('rsvp-quizas')).toBeTruthy();
     expect(screen.getByTestId('rsvp-no_asistire')).toBeTruthy();
   });
+
+  it('permite publicar rápidamente un borrador desde la tarjeta superior', async () => {
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventDetailScreen
+                navigation={{ navigate: jest.fn(), goBack: jest.fn() } as never}
+                route={
+                  {
+                    key: 'EventDetail',
+                    name: 'EventDetail',
+                    params: { eventId: 'ev-10', remoteId: 10 },
+                  } as never
+                }
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('detail-quick-publish')).toBeTruthy());
+
+    await fireEvent.press(screen.getByTestId('detail-quick-publish'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Publicado')).toBeTruthy();
+      expect(screen.queryByTestId('detail-quick-publish')).toBeNull();
+      expect(screen.getByTestId('detail-quick-status')).toBeTruthy();
+    });
+  });
 });
