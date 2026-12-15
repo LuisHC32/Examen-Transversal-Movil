@@ -33,8 +33,8 @@ function readBoolean(value: unknown, field: string): { value: boolean } | { erro
 }
 
 function readReminders(value: unknown): { value: number[] } | { error: string } {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 4) {
-    return { error: 'Debes indicar entre 1 y 4 antelaciones de recordatorio.' };
+  if (!Array.isArray(value) || value.length < 1) {
+    return { error: 'Debes indicar al menos 1 antelación de recordatorio.' };
   }
   const seen = new Set<number>();
   const result: number[] = [];
@@ -74,7 +74,7 @@ export async function getProfile(req: Request, res: Response, next: NextFunction
       plan: user.plan,
       capacidades: {
         cambioPlanDemo: isPlanToggleEnabled(),
-        maxRecordatoriosPorEvento: isPremium ? 4 : 1,
+        maxRecordatoriosPorEvento: isPremium ? null : 1,
         maxCalendarios: isPremium ? 2 : 1,
         autoSyncCalendario: isPremium,
         exportacionMasivaIcs: isPremium,

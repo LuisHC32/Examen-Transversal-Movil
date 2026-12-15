@@ -758,7 +758,7 @@ export async function exportEventIcsHandler(
     ]);
     const remindersMap = new Map<number, number[]>();
     const rawMin = custom ?? prefs.recordatoriosMin;
-    remindersMap.set(ev.id, req.user!.plan === 'premium' ? rawMin.slice(0, 4) : rawMin.slice(0, 1));
+    remindersMap.set(ev.id, req.user!.plan === 'premium' ? rawMin : rawMin.slice(0, 1));
 
     const ics = generateIcs([ev], remindersMap);
     res

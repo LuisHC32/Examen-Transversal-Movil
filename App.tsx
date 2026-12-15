@@ -32,6 +32,8 @@ import { isOnline } from './src/services/network';
 import {
   attachNotificationListeners,
   fetchNotificationsApi,
+  subscribeIncomingNotifications,
+  subscribeUnreadCountChanges,
 } from './src/services/notifications';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
@@ -117,10 +119,25 @@ function MainTabNavigator() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    if (!isOnline()) return;
-    fetchNotificationsApi({ page: 1, limit: 1, soloNoLeidas: true })
-      .then((data) => setUnreadCount(data.unreadCount))
-      .catch(() => {});
+    if (isOnline()) {
+      fetchNotificationsApi({ page: 1, limit: 1, soloNoLeidas: true })
+        .then((data) => setUnreadCount(data.unreadCount))
+        .catch(() => {});
+    }
+
+    const unsubUnread = subscribeUnreadCountChanges((count) => {
+      setUnreadCount(count);
+    });
+    const unsubIncoming = subscribeIncomingNotifications((item) => {
+      if (!item.leida) {
+        setUnreadCount((prev) => prev + 1);
+      }
+    });
+
+    return () => {
+      unsubUnread();
+      unsubIncoming();
+    };
   }, []);
 
   const tabBorderColor = theme.custom.altoContraste
@@ -280,7 +297,7 @@ function AuthenticatedNavigator() {
       <AppStack.Screen
         name="EventForm"
         component={EventFormScreen}
-        options={{ title: EVENT_MESSAGES.createTitle }}
+        options={{ title: EVENT_MESSAGES.createTitle, headerShown: false }}
       />
       <AppStack.Screen
         name="CalendarSettings"

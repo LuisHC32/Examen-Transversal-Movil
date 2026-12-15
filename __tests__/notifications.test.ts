@@ -6,8 +6,12 @@ import {
   attachNotificationListeners,
   configureNotificationHandler,
   handleIncomingNotificationDecision,
+  handleRealtimeNotificationCreated,
+  NotificationItem,
+  presentLocalNotification,
   registerForPushNotifications,
   resetShownDedupeKeysForTest,
+  subscribeIncomingNotifications,
   unregisterDevicePush,
 } from '../src/services/notifications';
 import { clearSession, saveSession } from '../src/services/session';
@@ -134,5 +138,54 @@ describe('Notificaciones push en la app (notifications.ts)', () => {
     capturedResponseListener!({ notification: fakeNotif });
     expect(onTapEvent).toHaveBeenCalledWith(42);
     cleanup();
+  });
+
+  it('muestra notificación local inmediata en Android sin duplicar por dedupeKey y respeta diferida/omitida', async () => {
+    const received: NotificationItem[] = [];
+    const unsub = subscribeIncomingNotifications((item) => received.push(item));
+
+    const reminder: NotificationItem = {
+      id: 77,
+      userId: 1,
+      eventId: 10,
+      tipo: 'recordatorio',
+      titulo: 'Recordatorio: Charla',
+      cuerpo: 'Tu evento comienza en 1 hora.',
+      dedupeKey: 'recordatorio:10:60:1797790000',
+      leida: false,
+      pushEstado: 'pendiente',
+      pushIntentos: 0,
+      createdAt: new Date().toISOString(),
+    };
+
+    await handleRealtimeNotificationCreated(reminder);
+    expect(received).toHaveLength(1);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.objectContaining({
+          title: 'Recordatorio: Charla',
+          body: 'Tu evento comienza en 1 hora.',
+        }),
+        trigger: { channelId: 'recordatorios' },
+      })
+    );
+
+    // Segunda entrega del mismo dedupeKey no vuelve a disparar notificación local
+    const secondShown = await presentLocalNotification(reminder);
+    expect(secondShown).toBe(false);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+
+    // Notificación diferida (horas de silencio) actualiza lista pero no dispara sonido/banner
+    await handleRealtimeNotificationCreated({
+      ...reminder,
+      id: 78,
+      dedupeKey: 'recordatorio:11:60:1797790000',
+      pushEstado: 'diferida',
+    });
+    expect(received).toHaveLength(2);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+
+    unsub();
   });
 });

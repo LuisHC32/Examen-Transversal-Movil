@@ -83,7 +83,7 @@ export async function runReminderTick(opts?: {
             : [60];
 
       const effective =
-        user.plan === 'premium' ? rawAntelaciones.slice(0, 4) : rawAntelaciones.slice(0, 1);
+        user.plan === 'premium' ? rawAntelaciones : rawAntelaciones.slice(0, 1);
 
       for (const minutos of effective) {
         const triggerMs = startsAtMs - minutos * 60 * 1000;

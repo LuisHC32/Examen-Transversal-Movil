@@ -26,7 +26,7 @@ export interface UserPreferences {
 
 export interface PlanCapabilities {
   cambioPlanDemo: boolean;
-  maxRecordatoriosPorEvento: number;
+  maxRecordatoriosPorEvento: number | null;
   maxCalendarios: number;
   autoSyncCalendario: boolean;
   exportacionMasivaIcs: boolean;

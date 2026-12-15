@@ -265,9 +265,6 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       next = eventReminders.filter((m) => m !== minutos);
     } else if (!isPremium) {
       next = [minutos];
-    } else if (eventReminders.length >= 4) {
-      setErrorMessage('Máximo 4 recordatorios por evento.');
-      return;
     } else {
       next = [...eventReminders, minutos];
     }

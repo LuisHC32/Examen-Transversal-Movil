@@ -61,7 +61,7 @@ describe('ProfileScreen', () => {
               plan: currentPlan,
               capacidades: {
                 cambioPlanDemo: true,
-                maxRecordatoriosPorEvento: currentPlan === 'premium' ? 4 : 1,
+                maxRecordatoriosPorEvento: currentPlan === 'premium' ? null : 1,
                 maxCalendarios: currentPlan === 'premium' ? 2 : 1,
                 autoSyncCalendario: currentPlan === 'premium',
                 exportacionMasivaIcs: currentPlan === 'premium',
