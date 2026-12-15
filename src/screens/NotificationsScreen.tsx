@@ -25,7 +25,6 @@ import { ApiError } from '../services/api';
 import { formatDateTimeCL } from '../services/dates';
 import { isOnline } from '../services/network';
 import {
-  emitBannerNotification,
   emitUnreadCount,
   fetchNotificationsApi,
   markAllNotificationsReadApi,
@@ -276,14 +275,6 @@ export const NotificationsScreen: React.FC = () => {
         setItems((prev) => {
           if (prev.some((n) => n.id === created.id)) return prev;
           return [created, ...prev];
-        });
-        emitBannerNotification({
-          id: String(created.id),
-          titulo: created.titulo,
-          cuerpo: created.cuerpo,
-          tipo: created.tipo,
-          eventId: created.eventId,
-          dedupeKey: created.dedupeKey,
         });
         void presentLocalNotification(created);
       }
