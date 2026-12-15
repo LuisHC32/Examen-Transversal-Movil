@@ -1,6 +1,10 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { isOnline, subscribeOnline } from '../services/network';
+import {
+  handleRealtimeNotificationCreated,
+  NotificationItem,
+} from '../services/notifications';
 import { RealtimeClient, RealtimeMode } from '../services/realtime';
 import { useAuth } from './AuthContext';
 import { useEvents } from './EventsContext';
@@ -36,6 +40,13 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const client = new RealtimeClient({
       onModeChange: setMode,
       onMessage: (envelope) => {
+        if (envelope.type === 'notification.created') {
+          const notif = envelope.data?.notification as NotificationItem | undefined;
+          if (notif && typeof notif.id === 'number') {
+            void handleRealtimeNotificationCreated(notif);
+          }
+          return;
+        }
         void applyRef.current(envelope);
       },
       onReconcileNeeded: () => reconcileRef.current(),

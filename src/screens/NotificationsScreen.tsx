@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -25,11 +25,14 @@ import { ApiError } from '../services/api';
 import { formatDateTimeCL } from '../services/dates';
 import { isOnline } from '../services/network';
 import {
+  emitUnreadCount,
   fetchNotificationsApi,
   markAllNotificationsReadApi,
   markNotificationReadApi,
   NotificationItem,
+  presentLocalNotification,
   sendTestNotificationApi,
+  subscribeIncomingNotifications,
 } from '../services/notifications';
 import { AppTheme, MIN_TOUCH } from '../theme/theme';
 import type { AppStackParamList } from '../types/navigation';
@@ -155,6 +158,7 @@ export const NotificationsScreen: React.FC = () => {
   const markAllFocus = useFocusRing();
 
   const [items, setItems] = useState<NotificationItem[]>([]);
+  const hasSyncedItemsRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [feedbackState, setFeedbackState] = useState<{ id: number; text: string } | null>(null);
@@ -187,7 +191,9 @@ export const NotificationsScreen: React.FC = () => {
     setRefreshing(true);
     try {
       const data = await fetchNotificationsApi({ page: 1, limit: 50 });
+      hasSyncedItemsRef.current = true;
       setItems(data.items);
+      emitUnreadCount(data.unreadCount);
     } catch {
       // Conservar lista actual
     } finally {
@@ -199,10 +205,38 @@ export const NotificationsScreen: React.FC = () => {
     void loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (!hasSyncedItemsRef.current) return;
+    emitUnreadCount(items.filter((n) => !n.leida).length);
+  }, [items]);
+
+  useEffect(() => {
+    const unsubIncoming = subscribeIncomingNotifications((incoming) => {
+      hasSyncedItemsRef.current = true;
+      setItems((prev) => {
+        if (prev.some((n) => n.id === incoming.id)) return prev;
+        return [incoming, ...prev];
+      });
+    });
+
+    const unsubFocus =
+      typeof navigation?.addListener === 'function'
+        ? navigation.addListener('focus', () => {
+            void loadData();
+          })
+        : undefined;
+
+    return () => {
+      unsubIncoming();
+      unsubFocus?.();
+    };
+  }, [navigation, loadData]);
+
   const handlePressItem = async (item: NotificationItem) => {
     if (!item.leida && isOnline()) {
       try {
         await markNotificationReadApi(item.id);
+        hasSyncedItemsRef.current = true;
         setItems((prev) => prev.map((n) => (n.id === item.id ? { ...n, leida: true } : n)));
       } catch {
         // Continuar con la navegación
@@ -220,6 +254,7 @@ export const NotificationsScreen: React.FC = () => {
     setErrorMessage(null);
     try {
       await markAllNotificationsReadApi();
+      hasSyncedItemsRef.current = true;
       setItems((prev) => prev.map((n) => ({ ...n, leida: true })));
       showFeedback('Todas las notificaciones fueron marcadas como leídas.');
     } catch (err) {
@@ -235,7 +270,13 @@ export const NotificationsScreen: React.FC = () => {
     try {
       const res = await sendTestNotificationApi();
       if (res.notification) {
-        setItems((prev) => [res.notification!, ...prev]);
+        const created = res.notification;
+        hasSyncedItemsRef.current = true;
+        setItems((prev) => {
+          if (prev.some((n) => n.id === created.id)) return prev;
+          return [created, ...prev];
+        });
+        void presentLocalNotification(created);
       }
       showFeedback(NOTIFICATION_MESSAGES.testSent);
     } catch (err) {

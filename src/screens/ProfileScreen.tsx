@@ -40,6 +40,19 @@ const LEAD_TIME_OPTIONS = [
   { minutes: 15, label: '15 min', testID: 'pref-lead-15' },
 ] as const;
 
+const PRESET_LEAD_MINUTES = new Set<number>(LEAD_TIME_OPTIONS.map((o) => o.minutes));
+
+function formatCustomLeadLabel(minutes: number): string {
+  if (minutes >= 1440 && minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return days === 1 ? '1 día' : `${days} días`;
+  }
+  if (minutes >= 60 && minutes % 60 === 0) {
+    return `${minutes / 60} h`;
+  }
+  return `${minutes} min`;
+}
+
 const SCALE_OPTIONS: Array<{ value: TextScale; label: string; testID: string }> = [
   { value: 'normal', label: 'Normal', testID: 'pref-scale-normal' },
   { value: 'grande', label: 'Grande', testID: 'pref-scale-grande' },
@@ -159,7 +172,7 @@ export const ProfileScreen: React.FC = () => {
   };
 
   const currentPlan = profile?.plan ?? user?.plan ?? 'free';
-  const maxReminders = currentPlan === 'premium' ? 4 : 1;
+  const isPremium = currentPlan === 'premium';
 
   const handleToggleLeadTime = async (minutes: number) => {
     setErrorMessage(null);
@@ -170,13 +183,9 @@ export const ProfileScreen: React.FC = () => {
       showStatus(PROFILE_MESSAGES.preferencesSaved);
       return;
     }
-    if (maxReminders === 1) {
+    if (!isPremium) {
       await updatePreferences({ recordatoriosMin: [minutes] });
       showStatus(PROFILE_MESSAGES.preferencesSaved);
-      return;
-    }
-    if (current.length >= 4) {
-      setErrorMessage('Puedes elegir un máximo de 4 antelaciones.');
       return;
     }
     await updatePreferences({ recordatoriosMin: [...current, minutes] });
@@ -524,7 +533,7 @@ export const ProfileScreen: React.FC = () => {
 
           <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
             {currentPlan === 'premium'
-              ? 'Hasta 4 recordatorios por evento, Google y Outlook con sincronización automática, exportación masiva .ics y hasta 10 recomendaciones.'
+              ? 'Recordatorios ilimitados por evento, Google y Outlook con sincronización automática, exportación masiva .ics y hasta 10 recomendaciones.'
               : '1 recordatorio por evento, 1 calendario con sincronización manual, exportación individual .ics y hasta 3 recomendaciones.'}
           </AppText>
 
@@ -652,7 +661,7 @@ export const ProfileScreen: React.FC = () => {
               variant="labelMedium"
               style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
             >
-              Antelación de recordatorios ({currentPlan === 'premium' ? 'hasta 4' : '1 en plan gratuito'})
+              Antelación de recordatorios ({currentPlan === 'premium' ? 'sin límite' : '1 en plan gratuito'})
             </AppText>
             {currentPlan === 'free' ? (
               <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
@@ -704,6 +713,41 @@ export const ProfileScreen: React.FC = () => {
                   </Pressable>
                 );
               })}
+              {preferences.recordatoriosMin
+                .filter((m) => !PRESET_LEAD_MINUTES.has(m))
+                .map((minutes) => {
+                  const label = formatCustomLeadLabel(minutes);
+                  return (
+                    <Pressable
+                      key={`custom-${minutes}`}
+                      onPress={() => void handleToggleLeadTime(minutes)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quitar antelación de ${label}`}
+                      accessibilityState={{ selected: true }}
+                      testID={`pref-lead-custom-${minutes}`}
+                      style={({ pressed }) => [
+                        styles.leadChip,
+                        {
+                          backgroundColor: pressed
+                            ? theme.custom.surfaceContainer
+                            : theme.colors.secondaryContainer,
+                          borderColor: theme.colors.primary,
+                          borderWidth: theme.custom.altoContraste ? 2 : 0,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="labelMedium"
+                        style={[
+                          styles.leadChipLabel,
+                          { color: theme.colors.onSecondaryContainer },
+                        ]}
+                      >
+                        {label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
             </View>
 
             <View style={styles.fieldGroup}>

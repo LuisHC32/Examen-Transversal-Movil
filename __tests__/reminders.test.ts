@@ -141,5 +141,18 @@ describe('Recordatorios locales (reminders.ts)', () => {
       now,
     });
     expect(freeRes.scheduled).toBe(1);
+
+    // Plan premium programa más de 4 recordatorios sin tope
+    const premUnlimited = await rescheduleLocalReminders({
+      events: [makeEvent()],
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        zonaHoraria: 'UTC',
+        recordatoriosMin: [1440, 360, 120, 60, 30, 15, 5],
+      },
+      plan: 'premium',
+      now,
+    });
+    expect(premUnlimited.scheduled).toBe(7);
   });
 });

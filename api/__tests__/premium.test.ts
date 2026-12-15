@@ -90,7 +90,7 @@ describe('Planes free y premium', () => {
       .get('/users/me/profile')
       .set('Authorization', `Bearer ${token}`);
     expect(premiumProfile.body.capacidades).toMatchObject({
-      maxRecordatoriosPorEvento: 4,
+      maxRecordatoriosPorEvento: null,
       maxCalendarios: 2,
       autoSyncCalendario: true,
       exportacionMasivaIcs: true,
@@ -144,7 +144,7 @@ describe('Planes free y premium', () => {
     }
   });
 
-  it('limita recordatorios por evento a 1 en free y permite hasta 4 en premium', async () => {
+  it('limita recordatorios por evento a 1 en free y sin límite en premium', async () => {
     const reg = await request(app).post('/auth/register').send({
       nombre: 'Rem',
       email: 'rem@ejemplo.cl',
@@ -184,9 +184,9 @@ describe('Planes free y premium', () => {
     const premOk = await request(app)
       .put(`/events/${eventId}/reminders`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ minutos: [1440, 60, 15] });
+      .send({ minutos: [10080, 1440, 120, 60, 15, 5] });
     expect(premOk.status).toBe(200);
-    expect(premOk.body.minutos).toEqual([1440, 60, 15]);
+    expect(premOk.body.minutos).toEqual([10080, 1440, 120, 60, 15, 5]);
   });
 
   it('restringe segundo proveedor de calendario, autoSync y exportación masiva .ics al plan premium', async () => {

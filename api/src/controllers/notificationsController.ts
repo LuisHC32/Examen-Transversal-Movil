@@ -129,7 +129,7 @@ export async function getEventRemindersHandler(
     const custom = await getEventRemindersForUser(eventId, req.user!.id);
     const prefs = await getOrCreatePreferences(req.user!.id);
     const minutos = custom ?? prefs.recordatoriosMin;
-    const efectivos = req.user!.plan === 'premium' ? minutos.slice(0, 4) : minutos.slice(0, 1);
+    const efectivos = req.user!.plan === 'premium' ? minutos : minutos.slice(0, 1);
 
     res.status(200).json({
       minutos,
@@ -160,9 +160,9 @@ export async function putEventRemindersHandler(
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (!Array.isArray(body.minutos) || body.minutos.length < 1 || body.minutos.length > 4) {
+    if (!Array.isArray(body.minutos) || body.minutos.length < 1) {
       res.status(400).json({
-        error: 'Debes indicar entre 1 y 4 antelaciones de recordatorio.',
+        error: 'Debes indicar al menos 1 antelación de recordatorio.',
       });
       return;
     }

@@ -13,7 +13,51 @@ const SHOWN_KEYS_STORAGE = 'app:notif-shown-keys';
 const MAX_SHOWN_KEYS = 200;
 
 const shownDedupeKeys = new Set<string>();
+const presentedLocalKeys = new Set<string>();
 let shownKeysLoaded = false;
+
+type IncomingNotificationListener = (item: NotificationItem) => void;
+type UnreadCountListener = (count: number) => void;
+
+const incomingListeners = new Set<IncomingNotificationListener>();
+const unreadCountListeners = new Set<UnreadCountListener>();
+
+export function subscribeIncomingNotifications(
+  listener: IncomingNotificationListener
+): () => void {
+  incomingListeners.add(listener);
+  return () => {
+    incomingListeners.delete(listener);
+  };
+}
+
+export function emitIncomingNotification(item: NotificationItem): void {
+  for (const listener of incomingListeners) {
+    try {
+      listener(item);
+    } catch {
+      // No propagar errores de suscriptores de UI
+    }
+  }
+}
+
+export function subscribeUnreadCountChanges(listener: UnreadCountListener): () => void {
+  unreadCountListeners.add(listener);
+  return () => {
+    unreadCountListeners.delete(listener);
+  };
+}
+
+export function emitUnreadCount(count: number): void {
+  const safeCount = Math.max(0, count);
+  for (const listener of unreadCountListeners) {
+    try {
+      listener(safeCount);
+    } catch {
+      // No propagar errores de suscriptores de UI
+    }
+  }
+}
 
 export interface NotificationItem {
   id: number;
@@ -76,7 +120,74 @@ async function rememberShownKey(key: string): Promise<void> {
 
 export function resetShownDedupeKeysForTest(): void {
   shownDedupeKeys.clear();
+  presentedLocalKeys.clear();
   shownKeysLoaded = false;
+}
+
+function rememberPresentedLocalKey(key: string): void {
+  presentedLocalKeys.add(key);
+  while (presentedLocalKeys.size > MAX_SHOWN_KEYS) {
+    const first = presentedLocalKeys.values().next().value as string | undefined;
+    if (!first) break;
+    presentedLocalKeys.delete(first);
+  }
+}
+
+export async function presentLocalNotification(item: NotificationItem): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+
+  await ensureShownKeysLoaded();
+  if (
+    item.dedupeKey &&
+    (presentedLocalKeys.has(item.dedupeKey) || shownDedupeKeys.has(item.dedupeKey))
+  ) {
+    return false;
+  }
+
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    let granted = existing.status === 'granted';
+    if (!granted && item.tipo === 'prueba') {
+      const requested = await Notifications.requestPermissionsAsync();
+      granted = requested.status === 'granted';
+    }
+    if (!granted) {
+      return false;
+    }
+
+    await setupNotificationChannels();
+    if (item.dedupeKey) {
+      rememberPresentedLocalKey(item.dedupeKey);
+    }
+
+    const channelId = item.tipo === 'cambio_estado' ? 'cambios_estado' : 'recordatorios';
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: item.titulo,
+        body: item.cuerpo,
+        sound: 'default',
+        data: {
+          tipo: item.tipo,
+          eventId: item.eventId,
+          dedupeKey: item.dedupeKey,
+        },
+      },
+      trigger: Platform.OS === 'android' ? { channelId } : null,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function handleRealtimeNotificationCreated(
+  item: NotificationItem
+): Promise<void> {
+  emitIncomingNotification(item);
+  if (item.pushEstado === 'omitida' || item.pushEstado === 'diferida') {
+    return;
+  }
+  await presentLocalNotification(item);
 }
 
 export async function handleIncomingNotificationDecision(
