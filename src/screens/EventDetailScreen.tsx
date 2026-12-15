@@ -372,177 +372,6 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             {event.titulo}
           </AppText>
 
-          {isOwner && !isFinal ? (
-            <View style={styles.heroControlsSection}>
-              {event.estado === 'borrador' || event.estado === 'publicado' ? (
-                <View style={styles.controlGroup}>
-                  <AppText
-                    variant="labelMedium"
-                    style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
-                  >
-                    Estado del evento
-                  </AppText>
-                  <View
-                    style={[
-                      styles.segmentedTrack,
-                      {
-                        backgroundColor: theme.custom.surfaceContainerLow,
-                        borderColor: subtleBorderColor,
-                        borderWidth: theme.custom.borderWidth,
-                      },
-                    ]}
-                  >
-                    {(['borrador', 'publicado'] as const).map((st) => {
-                      const selected = event.estado === st;
-                      const label = EVENT_MESSAGES.statusLabels[st];
-                      return (
-                        <Pressable
-                          key={st}
-                          onPress={() => {
-                            void handleStatusChange(st);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Estado ${label}`}
-                          accessibilityState={{ selected }}
-                          testID={`detail-status-${st}`}
-                          style={({ pressed }) => [
-                            styles.segmentOption,
-                            {
-                              backgroundColor: selected
-                                ? theme.colors.primary
-                                : pressed
-                                  ? theme.custom.surfaceContainer
-                                  : 'transparent',
-                            },
-                          ]}
-                        >
-                          <AppText
-                            variant="labelMedium"
-                            style={[
-                              styles.segmentLabel,
-                              {
-                                color: selected
-                                  ? theme.colors.onPrimary
-                                  : theme.colors.onSurfaceVariant,
-                              },
-                            ]}
-                          >
-                            {label}
-                          </AppText>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                    {event.estado === 'publicado'
-                      ? 'El evento está publicado con recordatorios y confirmaciones activas.'
-                      : 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'}
-                  </AppText>
-                </View>
-              ) : allowedTransitions.length > 0 ? (
-                <View style={styles.quickStatusWrap}>
-                  <Pressable
-                    onPress={() => setStatusDialogOpen(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel={A11Y_LABELS.changeStatus}
-                    accessibilityHint={A11Y_LABELS.changeStatusHint}
-                    testID="detail-quick-status"
-                    {...quickStatusFocus.focusHandlers}
-                    style={({ pressed }) => [
-                      styles.quickStatusBtn,
-                      {
-                        backgroundColor: pressed
-                          ? theme.custom.surfaceContainer
-                          : theme.custom.surfaceContainerLow,
-                        borderColor: subtleBorderColor,
-                        borderWidth: theme.custom.borderWidth,
-                      },
-                      quickStatusFocus.focusRingStyle,
-                    ]}
-                  >
-                    <MaterialCommunityIcons
-                      name="swap-horizontal"
-                      size={18}
-                      color={theme.colors.primary}
-                      accessible={false}
-                      importantForAccessibility="no"
-                    />
-                    <AppText
-                      variant="labelMedium"
-                      style={[styles.quickActionLabel, { color: theme.colors.primary }]}
-                    >
-                      Cambiar estado
-                    </AppText>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              <View style={styles.controlGroup}>
-                <AppText
-                  variant="labelMedium"
-                  style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
-                >
-                  Visibilidad
-                </AppText>
-                <View
-                  style={[
-                    styles.segmentedTrack,
-                    {
-                      backgroundColor: theme.custom.surfaceContainerLow,
-                      borderColor: subtleBorderColor,
-                      borderWidth: theme.custom.borderWidth,
-                    },
-                  ]}
-                >
-                  {(
-                    [
-                      { value: 'privado', label: 'Privado' },
-                      { value: 'publico', label: 'Público' },
-                    ] as const
-                  ).map((opt) => {
-                    const selected = event.visibilidad === opt.value;
-                    return (
-                      <Pressable
-                        key={opt.value}
-                        onPress={() => {
-                          void handleVisibilityChange(opt.value);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Visibilidad ${opt.label}`}
-                        accessibilityState={{ selected }}
-                        testID={`detail-vis-${opt.value}`}
-                        style={({ pressed }) => [
-                          styles.segmentOption,
-                          {
-                            backgroundColor: selected
-                              ? theme.colors.primary
-                              : pressed
-                                ? theme.custom.surfaceContainer
-                                : 'transparent',
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="labelMedium"
-                          style={[
-                            styles.segmentLabel,
-                            {
-                              color: selected
-                                ? theme.colors.onPrimary
-                                : theme.colors.onSurfaceVariant,
-                            },
-                          ]}
-                        >
-                          {opt.label}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-          ) : null}
-
           <View
             style={[
               styles.dividerBlock,
@@ -706,6 +535,181 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 </View>
               </View>
             ) : null}
+          </View>
+        ) : null}
+
+        {/* Estado y visibilidad (Owner) */}
+        {isOwner && !isFinal ? (
+          <View
+            style={[styles.card, cardSurfaceStyle]}
+            accessibilityLabel="Estado y visibilidad"
+          >
+            {event.estado === 'borrador' || event.estado === 'publicado' ? (
+              <View style={styles.controlGroup}>
+                <AppText
+                  variant="labelMedium"
+                  style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
+                >
+                  Estado del evento
+                </AppText>
+                <View
+                  style={[
+                    styles.segmentedTrack,
+                    {
+                      backgroundColor: theme.custom.surfaceContainerLow,
+                      borderColor: subtleBorderColor,
+                      borderWidth: theme.custom.borderWidth,
+                    },
+                  ]}
+                >
+                  {(['borrador', 'publicado'] as const).map((st) => {
+                    const selected = event.estado === st;
+                    const label = EVENT_MESSAGES.statusLabels[st];
+                    return (
+                      <Pressable
+                        key={st}
+                        onPress={() => {
+                          void handleStatusChange(st);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Estado ${label}`}
+                        accessibilityState={{ selected }}
+                        testID={`detail-status-${st}`}
+                        style={({ pressed }) => [
+                          styles.segmentOption,
+                          {
+                            backgroundColor: selected
+                              ? theme.colors.primary
+                              : pressed
+                                ? theme.custom.surfaceContainer
+                                : 'transparent',
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="labelMedium"
+                          style={[
+                            styles.segmentLabel,
+                            {
+                              color: selected
+                                ? theme.colors.onPrimary
+                                : theme.colors.onSurfaceVariant,
+                            },
+                          ]}
+                        >
+                          {label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                  {event.estado === 'publicado'
+                    ? 'El evento está publicado con recordatorios y confirmaciones activas.'
+                    : 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'}
+                </AppText>
+              </View>
+            ) : allowedTransitions.length > 0 ? (
+              <View style={styles.quickStatusWrap}>
+                <Pressable
+                  onPress={() => setStatusDialogOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={A11Y_LABELS.changeStatus}
+                  accessibilityHint={A11Y_LABELS.changeStatusHint}
+                  testID="detail-quick-status"
+                  {...quickStatusFocus.focusHandlers}
+                  style={({ pressed }) => [
+                    styles.quickStatusBtn,
+                    {
+                      backgroundColor: pressed
+                        ? theme.custom.surfaceContainer
+                        : theme.custom.surfaceContainerLow,
+                      borderColor: subtleBorderColor,
+                      borderWidth: theme.custom.borderWidth,
+                    },
+                    quickStatusFocus.focusRingStyle,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="swap-horizontal"
+                    size={18}
+                    color={theme.colors.primary}
+                    accessible={false}
+                    importantForAccessibility="no"
+                  />
+                  <AppText
+                    variant="labelMedium"
+                    style={[styles.quickActionLabel, { color: theme.colors.primary }]}
+                  >
+                    Cambiar estado
+                  </AppText>
+                </Pressable>
+              </View>
+            ) : null}
+
+            <View style={styles.controlGroup}>
+              <AppText
+                variant="labelMedium"
+                style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
+              >
+                Visibilidad
+              </AppText>
+              <View
+                style={[
+                  styles.segmentedTrack,
+                  {
+                    backgroundColor: theme.custom.surfaceContainerLow,
+                    borderColor: subtleBorderColor,
+                    borderWidth: theme.custom.borderWidth,
+                  },
+                ]}
+              >
+                {(
+                  [
+                    { value: 'privado', label: 'Privado' },
+                    { value: 'publico', label: 'Público' },
+                  ] as const
+                ).map((opt) => {
+                  const selected = event.visibilidad === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => {
+                        void handleVisibilityChange(opt.value);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Visibilidad ${opt.label}`}
+                      accessibilityState={{ selected }}
+                      testID={`detail-vis-${opt.value}`}
+                      style={({ pressed }) => [
+                        styles.segmentOption,
+                        {
+                          backgroundColor: selected
+                            ? theme.colors.primary
+                            : pressed
+                              ? theme.custom.surfaceContainer
+                              : 'transparent',
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="labelMedium"
+                        style={[
+                          styles.segmentLabel,
+                          {
+                            color: selected
+                              ? theme.colors.onPrimary
+                              : theme.colors.onSurfaceVariant,
+                          },
+                        ]}
+                      >
+                        {opt.label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           </View>
         ) : null}
 
@@ -1205,9 +1209,6 @@ const styles = StyleSheet.create({
   heroTitle: {
     fontWeight: '600',
     letterSpacing: -0.15,
-  },
-  heroControlsSection: {
-    gap: 14,
   },
   controlGroup: {
     gap: 6,
