@@ -8,6 +8,7 @@ import { PreferencesProvider } from '../src/context/PreferencesContext';
 import { EventFormScreen } from '../src/screens/EventFormScreen';
 import { setOnline } from '../src/services/network';
 import { clearSession, saveSession } from '../src/services/session';
+import { saveStoredEvents } from '../src/services/storage';
 import { normalTheme } from '../src/theme/theme';
 
 const mockGoBack = jest.fn();
@@ -244,5 +245,71 @@ describe('EventFormScreen', () => {
     });
     expect(statusCalls).toHaveLength(1);
     expect(statusCalls[0].body).toEqual({ estado: 'publicado' });
+  });
+
+  it('en modo editar muestra las 2 opciones Borrador y Publicado y aplica el cambio al guardar', async () => {
+    setOnline(false);
+    await saveStoredEvents([
+      {
+        id: 'ev-edit-1',
+        remoteId: 77,
+        ownerId: 1,
+        titulo: 'Reunión inicial',
+        descripcion: 'Detalle',
+        categoria: 'general',
+        etiquetas: [],
+        startsAt: '2026-12-26T10:00:00.000Z',
+        endsAt: '2026-12-26T12:00:00.000Z',
+        zonaHoraria: 'America/Santiago',
+        lugar: null,
+        latitude: null,
+        longitude: null,
+        estado: 'borrador',
+        visibilidad: 'privado',
+        cupo: null,
+        provider: null,
+        externalId: null,
+        version: 1,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+        miAsistencia: null,
+        asistentesConfirmados: 0,
+        pendingSync: false,
+      },
+    ]);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventFormScreen
+                navigation={{ goBack: mockGoBack } as never}
+                route={
+                  {
+                    key: 'EventForm',
+                    name: 'EventForm',
+                    params: { eventId: 'ev-edit-1' },
+                  } as never
+                }
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => expect(screen.getByDisplayValue('Reunión inicial')).toBeTruthy());
+    expect(screen.getByTestId('form-status-borrador')).toBeTruthy();
+    expect(screen.getByTestId('form-status-publicado')).toBeTruthy();
+    expect(screen.queryByTestId('form-status-cancelado')).toBeNull();
+    expect(screen.queryByTestId('form-status-finalizado')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('form-status-publicado'));
+    await fireEvent.press(screen.getByTestId('event-form-submit'));
+
+    await waitFor(() => {
+      expect(mockGoBack).toHaveBeenCalledTimes(1);
+    });
   });
 });

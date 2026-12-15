@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -105,10 +105,31 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const [selectedStatus, setSelectedStatus] = useState<EventStatus>(
     existing?.estado ?? 'borrador'
   );
+  const canToggleDraftPublished =
+    !existing || existing.estado === 'borrador' || existing.estado === 'publicado';
   const statusOptions: EventStatus[] = existing
     ? [existing.estado, ...getAllowedTransitions(existing.estado)]
     : ['borrador', 'publicado'];
   const [cupoText, setCupoText] = useState(existing?.cupo ? String(existing.cupo) : '');
+  const hydratedEventIdRef = useRef<string | null>(existing?.id ?? null);
+
+  useEffect(() => {
+    if (existing && hydratedEventIdRef.current !== existing.id) {
+      hydratedEventIdRef.current = existing.id;
+      setTitulo(existing.titulo);
+      setDescripcion(existing.descripcion);
+      setCategoria(existing.categoria);
+      setEtiquetasText(existing.etiquetas.join(', '));
+      setStartsAtText(toLocalInput(existing.startsAt));
+      setEndsAtText(toLocalInput(existing.endsAt));
+      setLugar(existing.lugar ?? '');
+      setLatitude(existing.latitude ?? null);
+      setLongitude(existing.longitude ?? null);
+      setVisibilidad(existing.visibilidad);
+      setSelectedStatus(existing.estado);
+      setCupoText(existing.cupo ? String(existing.cupo) : '');
+    }
+  }, [existing]);
   const [focusedField, setFocusedField] = useState<FormFieldKey>(null);
 
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end' | null>(null);
@@ -1063,7 +1084,7 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
             >
               Estado del evento
             </AppText>
-            {!isEditing ? (
+            {canToggleDraftPublished ? (
               <>
                 <View
                   style={[
@@ -1116,7 +1137,9 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
                 </View>
                 <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
                   {selectedStatus === 'publicado'
-                    ? 'Se creará y publicará de inmediato para activar recordatorios y confirmaciones.'
+                    ? isEditing
+                      ? 'El evento estará publicado con recordatorios y confirmaciones activas.'
+                      : 'Se creará y publicará de inmediato para activar recordatorios y confirmaciones.'
                     : 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'}
                 </AppText>
               </>
