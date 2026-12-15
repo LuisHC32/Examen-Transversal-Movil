@@ -38,7 +38,7 @@
     "@testing-library/react-native": "^14.1.1",
     "@types/react": "~19.3.0",
     "tsx": "^4.23.16",
-    "typescript": "~6.0.3"
+    "typescript": "~7.0.2"
   },
   "scripts": {
     "start": "expo start",
