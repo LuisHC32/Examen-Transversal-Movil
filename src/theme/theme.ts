@@ -29,6 +29,12 @@ export interface AppCustomTokens {
   escalaTexto: TextScale;
   borderWidth: number;
   focusRingColor: string;
+  primaryPressed: string;
+  surfaceContainerLow: string;
+  surfaceContainer: string;
+  surfaceContainerHigh: string;
+  placeholderColor: string;
+  tertiaryHoverBg: string;
   statusColors: Record<EventStatusKey, StatusVisual>;
 }
 
@@ -83,7 +89,13 @@ export function createTheme(opts?: {
       altoContraste,
       escalaTexto,
       borderWidth: altoContraste ? 2 : 1,
-      focusRingColor: altoContraste ? '#002B7F' : '#1D4ED8',
+      focusRingColor: altoContraste ? '#003D1E' : '#005230',
+      primaryPressed: altoContraste ? '#002612' : '#146C43',
+      surfaceContainerLow: altoContraste ? '#FFFFFF' : '#F1F5EE',
+      surfaceContainer: altoContraste ? '#F1F5EE' : '#EBEFE9',
+      surfaceContainerHigh: altoContraste ? '#E5E7EB' : '#E5E9E3',
+      placeholderColor: altoContraste ? '#111827' : '#556157',
+      tertiaryHoverBg: altoContraste ? '#E8F5E9' : 'rgba(201, 235, 210, 0.4)',
       statusColors: altoContraste ? HIGH_CONTRAST_STATUS_COLORS : NORMAL_STATUS_COLORS,
     },
   };

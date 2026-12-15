@@ -16,6 +16,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ estado, testID }) => {
   const theme = useTheme<AppTheme>();
   const visual = theme.custom.statusColors[estado];
   const label = EVENT_MESSAGES.statusLabels[estado];
+  const showBorder = theme.custom.altoContraste || estado === 'en_curso';
 
   return (
     <View
@@ -24,20 +25,20 @@ export const StatusChip: React.FC<StatusChipProps> = ({ estado, testID }) => {
         styles.chip,
         {
           backgroundColor: visual.background,
-          borderColor: visual.border,
-          borderWidth: theme.custom.borderWidth,
+          borderColor: showBorder ? visual.border : 'transparent',
+          borderWidth: showBorder ? theme.custom.borderWidth : 0,
         },
       ]}
     >
       <MaterialCommunityIcons
         name={visual.icon as never}
-        size={15}
+        size={14}
         color={visual.foreground}
         style={styles.icon}
         accessible={false}
         importantForAccessibility="no"
       />
-      <AppText variant="labelMedium" style={{ color: visual.foreground }}>
+      <AppText variant="labelMedium" style={[styles.label, { color: visual.foreground }]}>
         {label}
       </AppText>
     </View>
@@ -51,9 +52,13 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 16,
+    borderRadius: 9999,
   },
   icon: {
-    marginRight: 5,
+    marginRight: 4,
+  },
+  label: {
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
 });

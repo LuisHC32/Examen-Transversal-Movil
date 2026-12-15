@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import { getJwtSecret } from '../../config';
+import { getAllowedOrigins, getJwtSecret } from '../../config';
 import { pool } from '../../db/pool';
 import {
   CalendarConnectionRow,
@@ -22,6 +22,7 @@ import { registerSchedulerHook } from '../reminderScheduler';
 import { parseIcs } from './ics';
 import { getCalendarProvider } from './registry';
 import { withRetry } from './retry';
+import { SandboxCalendarProvider } from './sandboxProvider';
 import { decryptToken, encryptToken } from './tokenCrypto';
 import {
   CalendarProvider,
@@ -29,6 +30,7 @@ import {
   ConnectionContext,
   ExternalEvent,
   ExternalEventInput,
+  ProviderHttpError,
 } from './types';
 
 export class CalendarUnavailableError extends Error {
@@ -51,10 +53,42 @@ function pruneConsumedStates(): void {
   }
 }
 
-export function createOAuthState(userId: number, provider: CalendarProviderName): string {
+const ALLOWED_APP_RETURN_SCHEMES = new Set(['eventos:', 'exp:', 'exps:']);
+
+export function isSafeOAuthReturnUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (ALLOWED_APP_RETURN_SCHEMES.has(parsed.protocol)) {
+      return parsed.toString();
+    }
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      getAllowedOrigins().includes(parsed.origin)
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function createOAuthState(
+  userId: number,
+  provider: CalendarProviderName,
+  returnUrl?: string | null
+): string {
   pruneConsumedStates();
   const jti = crypto.randomUUID();
-  return jwt.sign({ sub: String(userId), provider, jti }, getJwtSecret(), {
+  const safeReturnUrl = isSafeOAuthReturnUrl(returnUrl);
+  const payload: Record<string, string> = { sub: String(userId), provider, jti };
+  if (safeReturnUrl) {
+    payload.returnUrl = safeReturnUrl;
+  }
+  return jwt.sign(payload, getJwtSecret(), {
     algorithm: 'HS256',
     expiresIn: '10m',
   });
@@ -63,7 +97,7 @@ export function createOAuthState(userId: number, provider: CalendarProviderName)
 export function verifyAndConsumeOAuthState(
   state: string,
   expectedProvider: CalendarProviderName
-): { userId: number; provider: CalendarProviderName } | null {
+): { userId: number; provider: CalendarProviderName; returnUrl: string | null } | null {
   pruneConsumedStates();
   try {
     const decoded = jwt.verify(state, getJwtSecret(), { algorithms: ['HS256'] });
@@ -83,10 +117,22 @@ export function verifyAndConsumeOAuthState(
 
     const expMs = typeof obj.exp === 'number' ? obj.exp * 1000 : Date.now() + 10 * 60 * 1000;
     consumedStateJtis.set(jti, expMs);
-    return { userId: sub, provider: expectedProvider };
+    return {
+      userId: sub,
+      provider: expectedProvider,
+      returnUrl: isSafeOAuthReturnUrl(obj.returnUrl),
+    };
   } catch {
     return null;
   }
+}
+
+function resolveProviderForConnection(conn: CalendarConnectionRow): CalendarProvider {
+  const configured = getCalendarProvider(conn.provider);
+  if (conn.modo === 'sandbox' && configured.modo === 'real') {
+    return new SandboxCalendarProvider(conn.provider);
+  }
+  return configured;
 }
 
 function buildConnectionContext(conn: CalendarConnectionRow): ConnectionContext {
@@ -157,7 +203,7 @@ export async function syncEventsToProvider(
     throw new Error('No hay conexión activa para ese proveedor.');
   }
 
-  const provider = getCalendarProvider(providerName);
+  const provider = resolveProviderForConnection(conn);
   const connCtx = buildConnectionContext(conn);
   const sleep = opts?.sleep ?? customRetrySleepForTest;
   const onUnauthorized = makeUnauthorizedRefresher(provider, connCtx);
@@ -228,11 +274,32 @@ export async function syncEventsToProvider(
 
     try {
       let external: ExternalEvent;
-      if (existingLink && !existingLink.externalId.startsWith('pending:')) {
-        external = await withRetry(
-          () => provider.updateEvent(connCtx, existingLink.externalId, input),
-          { intentos: 3, baseMs: 500, sleep, onUnauthorized }
-        );
+      const hasValidExternalLink =
+        existingLink &&
+        !existingLink.externalId.startsWith('pending:') &&
+        !(provider.modo === 'real' && existingLink.externalId.startsWith('sb-exp-'));
+
+      if (hasValidExternalLink) {
+        try {
+          external = await withRetry(
+            () => provider.updateEvent(connCtx, existingLink.externalId, input),
+            { intentos: 3, baseMs: 500, sleep, onUnauthorized }
+          );
+        } catch (updateErr) {
+          if (
+            updateErr instanceof ProviderHttpError &&
+            (updateErr.status === 404 || updateErr.status === 410)
+          ) {
+            external = await withRetry(() => provider.createEvent(connCtx, input), {
+              intentos: 3,
+              baseMs: 500,
+              sleep,
+              onUnauthorized,
+            });
+          } else {
+            throw updateErr;
+          }
+        }
       } else {
         external = await withRetry(() => provider.createEvent(connCtx, input), {
           intentos: 3,
@@ -282,7 +349,7 @@ export async function previewProviderEvents(
   if (!conn) {
     throw new Error('No hay conexión activa para ese proveedor.');
   }
-  const provider = getCalendarProvider(providerName);
+  const provider = resolveProviderForConnection(conn);
   const connCtx = buildConnectionContext(conn);
   const onUnauthorized = makeUnauthorizedRefresher(provider, connCtx);
 

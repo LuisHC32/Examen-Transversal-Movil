@@ -1,13 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PaperProvider } from 'react-native-paper';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import * as WebBrowser from 'expo-web-browser';
 import { useKeyboardShortcuts } from './src/a11y/useKeyboardShortcuts';
+
+try {
+  WebBrowser.maybeCompleteAuthSession();
+} catch {
+  // Ignorar si la ventana no tiene opener (p. ej. encabezado COOP del proveedor)
+}
 import { ShortcutsHelpDialog } from './src/components/ShortcutsHelpDialog';
 import {
   A11Y_LABELS,
@@ -36,6 +43,7 @@ import { EventDetailScreen } from './src/screens/EventDetailScreen';
 import { EventFormScreen } from './src/screens/EventFormScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { CalendarsScreen } from './src/screens/CalendarsScreen';
+import { CalendarSettingsScreen } from './src/screens/CalendarSettingsScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import type {
   AppStackParamList,
@@ -49,17 +57,24 @@ const AppStack = createNativeStackNavigator<AppStackParamList>();
 const navigationRef = createNavigationContainerRef<AppStackParamList>();
 
 function AuthNavigator() {
+  const { theme } = usePreferences();
+
   return (
-    <AuthStack.Navigator>
+    <AuthStack.Navigator
+      screenOptions={{
+        headerStyle: { backgroundColor: theme.colors.surface },
+        headerTintColor: theme.colors.onSurface,
+      }}
+    >
       <AuthStack.Screen
         name="Login"
         component={LoginScreen}
-        options={{ title: AUTH_MESSAGES.loginTitle }}
+        options={{ title: AUTH_MESSAGES.loginTitle, headerShown: false }}
       />
       <AuthStack.Screen
         name="Register"
         component={RegisterScreen}
-        options={{ title: AUTH_MESSAGES.registerTitle }}
+        options={{ title: AUTH_MESSAGES.registerTitle, headerShown: false }}
       />
       <AuthStack.Screen
         name="ForgotPassword"
@@ -75,8 +90,30 @@ function AuthNavigator() {
   );
 }
 
+function renderM3TabIcon(
+  focused: boolean,
+  activeIcon: string,
+  inactiveIcon: string,
+  bgColor: string,
+  activeFg: string,
+  inactiveFg: string
+) {
+  return (
+    <View style={[styles.tabIconPill, focused && { backgroundColor: bgColor }]}>
+      <MaterialCommunityIcons
+        name={(focused ? activeIcon : inactiveIcon) as never}
+        color={focused ? activeFg : inactiveFg}
+        size={22}
+        accessible={false}
+        importantForAccessibility="no"
+      />
+    </View>
+  );
+}
+
 function MainTabNavigator() {
   const { theme } = usePreferences();
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -86,17 +123,36 @@ function MainTabNavigator() {
       .catch(() => {});
   }, []);
 
+  const tabBorderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+
   return (
     <MainTabs.Navigator
       screenOptions={{
-        tabBarActiveTintColor: theme.colors.primary,
+        tabBarLabelPosition: 'below-icon',
+        tabBarActiveTintColor: theme.colors.onSurface,
         tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
         tabBarStyle: {
-          backgroundColor: theme.colors.surface,
-          borderTopColor: theme.colors.outline,
+          backgroundColor: theme.custom.surfaceContainerLow,
+          borderTopColor: tabBorderColor,
+          borderTopWidth: theme.custom.borderWidth,
+          height: 76 + insets.bottom,
+          paddingTop: 8,
+          paddingBottom: Math.max(10, insets.bottom),
+        },
+        tabBarIconStyle: {
+          width: 52,
+          height: 30,
+        },
+        tabBarLabelStyle: {
+          fontSize: 10.5,
+          fontWeight: '600',
+          marginTop: 2,
+          lineHeight: 14,
         },
         headerStyle: {
-          backgroundColor: theme.colors.surface,
+          backgroundColor: theme.colors.background,
         },
         headerTintColor: theme.colors.onSurface,
       }}
@@ -106,17 +162,18 @@ function MainTabNavigator() {
         component={EventListScreen}
         options={{
           title: EVENT_MESSAGES.myEventsTitle,
+          headerShown: false,
           tabBarLabel: EVENT_MESSAGES.myEventsTitle,
           tabBarAccessibilityLabel: A11Y_LABELS.tabMyEvents,
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="calendar-check"
-              color={color}
-              size={size}
-              accessible={false}
-              importantForAccessibility="no"
-            />
-          ),
+          tabBarIcon: ({ focused }) =>
+            renderM3TabIcon(
+              focused,
+              'calendar-check',
+              'calendar-check-outline',
+              theme.colors.secondaryContainer,
+              theme.colors.onSecondaryContainer,
+              theme.colors.onSurfaceVariant
+            ),
         }}
       />
       <MainTabs.Screen
@@ -124,17 +181,18 @@ function MainTabNavigator() {
         component={ExploreScreen}
         options={{
           title: EVENT_MESSAGES.exploreTitle,
+          headerShown: false,
           tabBarLabel: 'Explorar',
           tabBarAccessibilityLabel: A11Y_LABELS.tabExplore,
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="compass-outline"
-              color={color}
-              size={size}
-              accessible={false}
-              importantForAccessibility="no"
-            />
-          ),
+          tabBarIcon: ({ focused }) =>
+            renderM3TabIcon(
+              focused,
+              'compass',
+              'compass-outline',
+              theme.colors.secondaryContainer,
+              theme.colors.onSecondaryContainer,
+              theme.colors.onSurfaceVariant
+            ),
         }}
       />
       <MainTabs.Screen
@@ -142,18 +200,19 @@ function MainTabNavigator() {
         component={NotificationsScreen}
         options={{
           title: NOTIFICATION_MESSAGES.title,
+          headerShown: false,
           tabBarLabel: NOTIFICATION_MESSAGES.title,
           tabBarAccessibilityLabel: A11Y_LABELS.tabNotifications,
           tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="bell-outline"
-              color={color}
-              size={size}
-              accessible={false}
-              importantForAccessibility="no"
-            />
-          ),
+          tabBarIcon: ({ focused }) =>
+            renderM3TabIcon(
+              focused,
+              'bell',
+              'bell-outline',
+              theme.colors.secondaryContainer,
+              theme.colors.onSecondaryContainer,
+              theme.colors.onSurfaceVariant
+            ),
         }}
       />
       <MainTabs.Screen
@@ -161,17 +220,18 @@ function MainTabNavigator() {
         component={CalendarsScreen}
         options={{
           title: CALENDAR_MESSAGES.title,
-          tabBarLabel: CALENDAR_MESSAGES.title,
+          headerShown: false,
+          tabBarLabel: 'Calendario',
           tabBarAccessibilityLabel: A11Y_LABELS.tabCalendars,
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="calendar-sync"
-              color={color}
-              size={size}
-              accessible={false}
-              importantForAccessibility="no"
-            />
-          ),
+          tabBarIcon: ({ focused }) =>
+            renderM3TabIcon(
+              focused,
+              'calendar-month',
+              'calendar-month-outline',
+              theme.colors.secondaryContainer,
+              theme.colors.onSecondaryContainer,
+              theme.colors.onSurfaceVariant
+            ),
         }}
       />
       <MainTabs.Screen
@@ -179,17 +239,18 @@ function MainTabNavigator() {
         component={ProfileScreen}
         options={{
           title: PROFILE_MESSAGES.title,
+          headerShown: false,
           tabBarLabel: PROFILE_MESSAGES.title,
           tabBarAccessibilityLabel: A11Y_LABELS.tabProfile,
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="account-circle-outline"
-              color={color}
-              size={size}
-              accessible={false}
-              importantForAccessibility="no"
-            />
-          ),
+          tabBarIcon: ({ focused }) =>
+            renderM3TabIcon(
+              focused,
+              'account',
+              'account-outline',
+              theme.colors.secondaryContainer,
+              theme.colors.onSecondaryContainer,
+              theme.colors.onSurfaceVariant
+            ),
         }}
       />
     </MainTabs.Navigator>
@@ -214,12 +275,17 @@ function AuthenticatedNavigator() {
       <AppStack.Screen
         name="EventDetail"
         component={EventDetailScreen}
-        options={{ title: EVENT_MESSAGES.detailTitle }}
+        options={{ title: EVENT_MESSAGES.detailTitle, headerShown: false }}
       />
       <AppStack.Screen
         name="EventForm"
         component={EventFormScreen}
         options={{ title: EVENT_MESSAGES.createTitle }}
+      />
+      <AppStack.Screen
+        name="CalendarSettings"
+        component={CalendarSettingsScreen}
+        options={{ title: 'Sincronización y exportación', headerShown: false }}
       />
     </AppStack.Navigator>
   );
@@ -322,6 +388,13 @@ export default function App() {
 const styles = StyleSheet.create({
   loading: {
     flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabIconPill: {
+    width: 52,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },

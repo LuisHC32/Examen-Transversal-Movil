@@ -106,7 +106,8 @@ describe('EventListScreen', () => {
       expect(screen.getByText('Reunión vecinal')).toBeTruthy();
     });
 
-    // Filtrar por estado borrador
+    // Abrir selector de estado y filtrar por borrador
+    await fireEvent.press(screen.getByTestId('filter-status-trigger'));
     await fireEvent.press(screen.getByTestId('filter-status-borrador'));
     await waitFor(() => {
       expect(screen.queryByText('Concierto de jazz')).toBeNull();
@@ -120,5 +121,18 @@ describe('EventListScreen', () => {
       expect(screen.getByText('Concierto de jazz')).toBeTruthy();
       expect(screen.queryByText('Reunión vecinal')).toBeNull();
     });
+
+    // Limpiar búsqueda y filtrar por participación (Asistiré)
+    await fireEvent.press(screen.getByTestId('events-search-clear'));
+    await fireEvent.press(screen.getByTestId('filter-scope-asistire'));
+    await waitFor(() => {
+      expect(screen.getByText('Concierto de jazz')).toBeTruthy();
+      expect(screen.queryByText('Reunión vecinal')).toBeNull();
+    });
+
+    // Desplegar panel de fechas inline
+    await fireEvent.press(screen.getByTestId('filter-dates-button'));
+    expect(screen.getByTestId('filter-date-from')).toBeTruthy();
+    expect(screen.getByTestId('filter-date-to')).toBeTruthy();
   });
 });

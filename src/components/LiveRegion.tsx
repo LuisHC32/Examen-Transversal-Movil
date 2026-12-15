@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from 'react-native-paper';
 import { announceForAccessibility } from '../a11y/announce';
 import type { AppTheme } from '../theme/theme';
@@ -56,6 +57,8 @@ export const LiveRegion: React.FC<LiveRegionProps> = ({
 
   const bg = tone === 'error' ? theme.colors.errorContainer : theme.colors.primaryContainer;
   const fg = tone === 'error' ? theme.colors.onErrorContainer : theme.colors.onPrimaryContainer;
+  const iconName = tone === 'error' ? 'alert-circle-outline' : 'information-outline';
+  const showBorder = theme.custom?.altoContraste ?? false;
 
   return (
     <View
@@ -67,13 +70,21 @@ export const LiveRegion: React.FC<LiveRegionProps> = ({
         {
           backgroundColor: bg,
           borderColor: tone === 'error' ? theme.colors.error : theme.colors.primary,
-          borderWidth: theme.custom?.borderWidth ?? 1,
-          borderRadius: theme.roundness,
+          borderWidth: showBorder ? theme.custom?.borderWidth ?? 2 : 0,
+          borderRadius: theme.custom?.altoContraste ? 8 : 12,
         },
       ]}
       {...webProps}
     >
-      <AppText variant="bodyMedium" style={{ color: fg }}>
+      <MaterialCommunityIcons
+        name={iconName}
+        size={18}
+        color={fg}
+        style={styles.icon}
+        accessible={false}
+        importantForAccessibility="no"
+      />
+      <AppText variant="bodySmall" style={[styles.message, { color: fg }]}>
         {message}
       </AppText>
     </View>
@@ -89,8 +100,16 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   banner: {
-    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
     paddingVertical: 10,
-    marginBottom: 12,
+  },
+  icon: {
+    flexShrink: 0,
+  },
+  message: {
+    flex: 1,
   },
 });

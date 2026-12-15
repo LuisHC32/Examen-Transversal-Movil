@@ -2,13 +2,14 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PaperProvider } from 'react-native-paper';
 import { AuthProvider } from '../src/context/AuthContext';
 import { EventsProvider } from '../src/context/EventsContext';
 import { PreferencesProvider } from '../src/context/PreferencesContext';
 import { CalendarsScreen } from '../src/screens/CalendarsScreen';
+import { CalendarSettingsScreen } from '../src/screens/CalendarSettingsScreen';
 import { EventDetailScreen } from '../src/screens/EventDetailScreen';
 import { EventFormScreen } from '../src/screens/EventFormScreen';
 import { EventListScreen } from '../src/screens/EventListScreen';
@@ -148,6 +149,9 @@ describe('Auditoría automatizada de pantallas (a11y.screens)', () => {
     );
     await waitFor(() => expect(screen.getByTestId('event-card-ev-a11y')).toBeTruthy());
     assertInteractiveNodesAccessible(screen.toJSON(), 'EventListScreen');
+    expect(screen.getByTestId('filter-scope-todos').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('filter-scope-mios').props.accessibilityState.selected).toBe(false);
+    await fireEvent.press(screen.getByTestId('filter-status-trigger'));
     expect(screen.getByTestId('filter-status-todos').props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId('filter-status-borrador').props.accessibilityState.selected).toBe(
       false
@@ -237,7 +241,7 @@ describe('Auditoría automatizada de pantallas (a11y.screens)', () => {
     await waitFor(() => expect(notifs.getByTestId('notif-send-test')).toBeTruthy());
     assertInteractiveNodesAccessible(notifs.toJSON(), 'NotificationsScreen');
 
-    // CalendarsScreen
+    // CalendarsScreen y CalendarSettingsScreen
     const calendars = await render(
       <PreferencesProvider>
         <PaperProvider theme={normalTheme}>
@@ -247,8 +251,20 @@ describe('Auditoría automatizada de pantallas (a11y.screens)', () => {
         </PaperProvider>
       </PreferencesProvider>
     );
-    await waitFor(() => expect(calendars.getByTestId('cal-connect-google')).toBeTruthy());
+    await waitFor(() => expect(calendars.getByTestId('cal-open-settings')).toBeTruthy());
     assertInteractiveNodesAccessible(calendars.toJSON(), 'CalendarsScreen');
+
+    const calSettings = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <CalendarSettingsScreen />
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+    await waitFor(() => expect(calSettings.getByTestId('cal-connect-google')).toBeTruthy());
+    assertInteractiveNodesAccessible(calSettings.toJSON(), 'CalendarSettingsScreen');
 
     // ProfileScreen (Switch expone checked)
     const profile = await render(

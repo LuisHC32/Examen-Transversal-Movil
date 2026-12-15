@@ -19,4 +19,5 @@ export type AppStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabsParamList>;
   EventDetail: { eventId: string; remoteId?: number };
   EventForm: { eventId?: string } | undefined;
+  CalendarSettings: undefined;
 };

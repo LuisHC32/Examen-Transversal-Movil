@@ -15,6 +15,11 @@ process.env.ENABLE_DEV_ENDPOINTS = process.env.ENABLE_DEV_ENDPOINTS ?? 'true';
 process.env.TOKEN_ENCRYPTION_KEY =
   process.env.TOKEN_ENCRYPTION_KEY ||
   Buffer.from('0123456789abcdef0123456789abcdef', 'utf8').toString('base64');
+// Aislar pruebas automatizadas de credenciales OAuth locales en api/.env
+process.env.GOOGLE_CLIENT_ID = '';
+process.env.GOOGLE_CLIENT_SECRET = '';
+process.env.MICROSOFT_CLIENT_ID = '';
+process.env.MICROSOFT_CLIENT_SECRET = '';
 process.env.NOMINATIM_URL = process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org';
 process.env.NOMINATIM_USER_AGENT =
   process.env.NOMINATIM_USER_AGENT || 'EventosHernandezLuisTest/1.0 (test@example.com)';

@@ -8,7 +8,7 @@ import { AppText } from './AppText';
 
 export interface EmptyStateProps {
   icon: string;
-  title: string;
+  title?: string;
   description: string;
   actionLabel?: string;
   onAction?: () => void;
@@ -22,22 +22,37 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onAction,
 }) => {
   const theme = useTheme<AppTheme>();
+  const borderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.custom.surfaceContainerLow,
+          borderColor,
+          borderWidth: theme.custom.borderWidth,
+          borderRadius: theme.custom.altoContraste ? 10 : 16,
+        },
+      ]}
+    >
       <MaterialCommunityIcons
         name={icon as never}
-        size={48}
+        size={36}
         color={theme.colors.onSurfaceVariant}
         accessible={false}
         importantForAccessibility="no"
       />
-      <AppText
-        variant="titleMedium"
-        style={[styles.title, { color: theme.colors.onSurface }]}
-      >
-        {title}
-      </AppText>
+      {title ? (
+        <AppText
+          variant="titleMedium"
+          style={[styles.title, { color: theme.colors.onSurface }]}
+        >
+          {title}
+        </AppText>
+      ) : null}
       <AppText
         variant="bodyMedium"
         style={[styles.description, { color: theme.colors.onSurfaceVariant }]}
@@ -53,20 +68,22 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: 32,
+    gap: 8,
   },
   title: {
-    marginTop: 12,
+    marginTop: 4,
     textAlign: 'center',
+    fontWeight: '600',
   },
   description: {
-    marginTop: 8,
     textAlign: 'center',
   },
   action: {
-    marginTop: 16,
+    marginTop: 8,
+    borderRadius: 9999,
+    paddingHorizontal: 20,
   },
 });

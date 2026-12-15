@@ -1,5 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Linking, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Linking,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import { useTheme } from 'react-native-paper';
@@ -11,7 +20,7 @@ import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
 import { EmptyState } from '../components/EmptyState';
 import { LiveRegion } from '../components/LiveRegion';
-import { NOTIFICATION_MESSAGES } from '../constants/messages';
+import { A11Y_LABELS, EVENT_MESSAGES, NOTIFICATION_MESSAGES } from '../constants/messages';
 import { ApiError } from '../services/api';
 import { formatDateTimeCL } from '../services/dates';
 import { isOnline } from '../services/network';
@@ -33,10 +42,16 @@ const NotificationRow: React.FC<{
   const { focusHandlers, focusRingStyle } = useFocusRing();
   const icon =
     item.tipo === 'cambio_estado'
-      ? 'swap-horizontal-circle-outline'
+      ? 'swap-horizontal'
       : item.tipo === 'prueba'
-        ? 'bell-check-outline'
+        ? 'bell-outline'
         : 'bell-ring-outline';
+
+  const subtleBorderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+
+  const isUnread = !item.leida;
 
   return (
     <Pressable
@@ -47,44 +62,83 @@ const NotificationRow: React.FC<{
       }`}
       testID={`notif-item-${item.id}`}
       {...focusHandlers}
-      style={[
-        styles.row,
+      style={({ pressed }) => [
+        styles.notificationCard,
         {
-          backgroundColor: item.leida ? theme.colors.surface : theme.colors.primaryContainer,
-          borderColor: theme.colors.outline,
+          backgroundColor: pressed ? theme.custom.surfaceContainerLow : theme.colors.surface,
+          borderColor: subtleBorderColor,
           borderWidth: theme.custom.borderWidth,
-          borderRadius: theme.roundness,
+          borderRadius: theme.custom.altoContraste ? 12 : 24,
         },
         focusRingStyle,
       ]}
     >
-      <MaterialCommunityIcons
-        name={icon as never}
-        size={22}
-        color={item.leida ? theme.colors.onSurfaceVariant : theme.colors.onPrimaryContainer}
-        style={styles.rowIcon}
+      <View
+        style={[
+          styles.iconBadge,
+          {
+            backgroundColor: isUnread
+              ? theme.colors.secondaryContainer
+              : theme.custom.surfaceContainerHigh,
+          },
+        ]}
         accessible={false}
-        importantForAccessibility="no"
-      />
-      <View style={styles.rowBody}>
-        <AppText
-          variant="titleSmall"
-          style={{
-            color: item.leida ? theme.colors.onSurface : theme.colors.onPrimaryContainer,
-          }}
-        >
-          {item.titulo}
-        </AppText>
-        <AppText
-          variant="bodyMedium"
-          style={{
-            color: item.leida ? theme.colors.onSurfaceVariant : theme.colors.onPrimaryContainer,
-          }}
-        >
+        importantForAccessibility="no-hide-descendants"
+      >
+        <MaterialCommunityIcons
+          name={icon as never}
+          size={20}
+          color={
+            isUnread ? theme.colors.onSecondaryContainer : theme.colors.onSurfaceVariant
+          }
+          accessible={false}
+          importantForAccessibility="no"
+        />
+      </View>
+
+      <View style={styles.cardBody}>
+        <View style={styles.cardTopLine}>
+          <AppText
+            variant="titleMedium"
+            style={[styles.cardTitle, { color: theme.colors.onSurface }]}
+          >
+            {item.titulo}
+          </AppText>
+          <View
+            style={[
+              styles.statusPill,
+              {
+                backgroundColor: isUnread
+                  ? theme.colors.primaryContainer
+                  : theme.custom.surfaceContainerHigh,
+              },
+            ]}
+          >
+            <AppText
+              variant="labelMedium"
+              style={[
+                styles.statusPillLabel,
+                {
+                  color: isUnread
+                    ? theme.colors.onPrimaryContainer
+                    : theme.colors.onSurfaceVariant,
+                },
+              ]}
+            >
+              {isUnread ? 'Nueva' : 'Leída'}
+            </AppText>
+          </View>
+        </View>
+
+        <AppText variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
           {item.cuerpo}
         </AppText>
-        <AppText variant="labelSmall" style={[styles.dateText, { color: theme.colors.onSurfaceVariant }]}>
-          {formatDateTimeCL(item.createdAt)} · {item.leida ? 'Leída' : 'Nueva'}
+
+        <AppText
+          variant="bodySmall"
+          style={[styles.timestampText, { color: theme.colors.onSurfaceVariant }]}
+        >
+          {formatDateTimeCL(item.createdAt)} · {isUnread ? 'Nueva' : 'Leída'}
         </AppText>
       </View>
     </Pressable>
@@ -93,15 +147,33 @@ const NotificationRow: React.FC<{
 
 export const NotificationsScreen: React.FC = () => {
   const theme = useTheme<AppTheme>();
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const headerRef = useFocusOnMount();
+  const createBtnFocus = useFocusRing();
+  const testBtnFocus = useFocusRing();
+  const markAllFocus = useFocusRing();
 
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackState, setFeedbackState] = useState<{ id: number; text: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sendingTest, setSendingTest] = useState(false);
+
+  const feedback = feedbackState?.text ?? null;
+
+  const showFeedback = (text: string) => {
+    setFeedbackState({ id: Date.now(), text });
+  };
+
+  useEffect(() => {
+    if (!feedbackState) return;
+    const timer = setTimeout(() => {
+      setFeedbackState(null);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [feedbackState]);
 
   const loadData = useCallback(async () => {
     try {
@@ -149,7 +221,7 @@ export const NotificationsScreen: React.FC = () => {
     try {
       await markAllNotificationsReadApi();
       setItems((prev) => prev.map((n) => ({ ...n, leida: true })));
-      setFeedback('Todas las notificaciones fueron marcadas como leídas.');
+      showFeedback('Todas las notificaciones fueron marcadas como leídas.');
     } catch (err) {
       setErrorMessage(
         err instanceof ApiError ? err.message : 'No se pudieron actualizar las notificaciones.'
@@ -165,7 +237,7 @@ export const NotificationsScreen: React.FC = () => {
       if (res.notification) {
         setItems((prev) => [res.notification!, ...prev]);
       }
-      setFeedback(NOTIFICATION_MESSAGES.testSent);
+      showFeedback(NOTIFICATION_MESSAGES.testSent);
     } catch (err) {
       setErrorMessage(
         err instanceof ApiError ? err.message : 'No se pudo enviar la notificación de prueba.'
@@ -175,80 +247,226 @@ export const NotificationsScreen: React.FC = () => {
     }
   };
 
-  return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <View style={styles.headerBlock}>
-        <AppText
-          ref={headerRef as never}
-          variant="headlineSmall"
-          accessibilityRole="header"
-          style={[styles.header, { color: theme.colors.onBackground }]}
+  const subtleBorderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+
+  const listHeader = (
+    <View style={styles.actionsSection}>
+      {permissionDenied ? (
+        <View
+          testID="notif-permission-banner"
+          style={[
+            styles.permBanner,
+            {
+              backgroundColor: theme.colors.errorContainer,
+              borderColor: theme.custom.altoContraste ? theme.colors.error : 'transparent',
+              borderWidth: theme.custom.altoContraste ? 2 : 0,
+              borderRadius: theme.custom.altoContraste ? 10 : 16,
+            },
+          ]}
         >
-          {NOTIFICATION_MESSAGES.title}
-        </AppText>
-
-        {permissionDenied ? (
-          <View
-            testID="notif-permission-banner"
-            style={[
-              styles.permBanner,
-              {
-                backgroundColor: theme.colors.errorContainer,
-                borderColor: theme.colors.error,
-                borderWidth: theme.custom.borderWidth,
-                borderRadius: theme.roundness,
-              },
-            ]}
-          >
-            <AppText variant="bodyMedium" style={{ color: theme.colors.onErrorContainer }}>
-              {NOTIFICATION_MESSAGES.permissionDenied}
-            </AppText>
-            <AppButton
-              label={NOTIFICATION_MESSAGES.openSettings}
-              mode="outlined"
-              onPress={() => {
-                void Linking.openSettings();
-              }}
-              testID="notif-open-settings"
-              style={styles.settingsBtn}
-            />
-          </View>
-        ) : null}
-
-        {feedback ? <LiveRegion message={feedback} visible politeness="polite" /> : null}
-        {errorMessage ? (
-          <LiveRegion message={errorMessage} visible politeness="assertive" tone="error" />
-        ) : null}
-
-        <View style={styles.actionsRow}>
+          <AppText variant="bodyMedium" style={{ color: theme.colors.onErrorContainer }}>
+            {NOTIFICATION_MESSAGES.permissionDenied}
+          </AppText>
           <AppButton
-            label={NOTIFICATION_MESSAGES.sendTest}
-            icon="bell-ring-outline"
-            loading={sendingTest}
-            onPress={() => {
-              void handleSendTest();
-            }}
-            testID="notif-send-test"
-            style={styles.actionBtn}
-          />
-          <AppButton
-            label={NOTIFICATION_MESSAGES.markAllRead}
+            label={NOTIFICATION_MESSAGES.openSettings}
             mode="outlined"
             onPress={() => {
-              void handleMarkAllRead();
+              void Linking.openSettings();
             }}
-            testID="notif-mark-all-read"
-            style={styles.actionBtn}
+            testID="notif-open-settings"
+            style={styles.settingsBtn}
           />
+        </View>
+      ) : null}
+
+      {feedback ? <LiveRegion message={feedback} visible politeness="polite" /> : null}
+      {errorMessage ? (
+        <LiveRegion message={errorMessage} visible politeness="assertive" tone="error" />
+      ) : null}
+
+      {/* Secondary Pill CTA: Enviar notificación de prueba */}
+      <Pressable
+        onPress={() => {
+          void handleSendTest();
+        }}
+        disabled={sendingTest}
+        accessibilityRole="button"
+        accessibilityLabel={NOTIFICATION_MESSAGES.sendTest}
+        accessibilityState={{ disabled: sendingTest, busy: sendingTest }}
+        testID="notif-send-test"
+        {...testBtnFocus.focusHandlers}
+        style={({ pressed }) => [
+          styles.secondaryPillButton,
+          {
+            backgroundColor: pressed ? theme.custom.surfaceContainerLow : theme.colors.surface,
+            borderColor: subtleBorderColor,
+            borderWidth: theme.custom.borderWidth,
+            opacity: sendingTest ? 0.7 : 1,
+          },
+          testBtnFocus.focusRingStyle,
+        ]}
+      >
+        {sendingTest ? (
+          <ActivityIndicator
+            size="small"
+            color={theme.colors.primary}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+        ) : (
+          <MaterialCommunityIcons
+            name="bell-ring-outline"
+            size={18}
+            color={theme.colors.primary}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+        )}
+        <AppText
+          variant="labelLarge"
+          style={[styles.secondaryPillText, { color: theme.colors.onSurface }]}
+        >
+          {NOTIFICATION_MESSAGES.sendTest}
+        </AppText>
+      </Pressable>
+
+      {/* Section Header Row: Recientes + Marcar todas como leídas */}
+      <View style={styles.sectionBar}>
+        <AppText
+          variant="titleMedium"
+          style={[styles.sectionTitle, { color: theme.colors.onSurface }]}
+        >
+          Recientes
+        </AppText>
+
+        <Pressable
+          onPress={() => {
+            void handleMarkAllRead();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={NOTIFICATION_MESSAGES.markAllRead}
+          testID="notif-mark-all-read"
+          {...markAllFocus.focusHandlers}
+          style={({ pressed }) => [
+            styles.tertiaryPillButton,
+            {
+              backgroundColor: pressed ? theme.custom.tertiaryHoverBg : 'transparent',
+            },
+            markAllFocus.focusRingStyle,
+          ]}
+        >
+          <MaterialCommunityIcons
+            name="check-all"
+            size={18}
+            color={theme.colors.primary}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <AppText
+            variant="labelMedium"
+            style={[styles.tertiaryPillText, { color: theme.colors.primary }]}
+          >
+            {NOTIFICATION_MESSAGES.markAllRead}
+          </AppText>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      {/* Sticky Top App Bar */}
+      <View
+        style={[
+          styles.topAppBarOuter,
+          {
+            backgroundColor: theme.colors.background,
+            borderBottomColor: subtleBorderColor,
+            borderBottomWidth: theme.custom.borderWidth,
+            paddingTop: 14 + insets.top,
+          },
+        ]}
+      >
+        <View style={styles.topAppBarInner}>
+          <View style={styles.brandGroup}>
+            <View
+              style={[
+                styles.brandBadge,
+                {
+                  backgroundColor: theme.colors.primary,
+                  borderRadius: theme.custom.altoContraste ? 8 : 12,
+                },
+              ]}
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <MaterialCommunityIcons
+                name="calendar-check"
+                size={20}
+                color={theme.colors.onPrimary}
+                accessible={false}
+                importantForAccessibility="no"
+              />
+            </View>
+            <AppText
+              ref={headerRef as never}
+              variant="headlineSmall"
+              accessibilityRole="header"
+              style={[styles.topBarTitle, { color: theme.colors.onSurface }]}
+            >
+              {NOTIFICATION_MESSAGES.title}
+            </AppText>
+          </View>
+
+          <Pressable
+            onPress={() => navigation.navigate('EventForm')}
+            accessibilityRole="button"
+            accessibilityLabel={A11Y_LABELS.newEventFab}
+            testID="notif-create-event"
+            {...createBtnFocus.focusHandlers}
+            style={({ pressed }) => [
+              styles.createButton,
+              {
+                backgroundColor: pressed ? theme.custom.primaryPressed : theme.colors.primary,
+              },
+              createBtnFocus.focusRingStyle,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="plus"
+              size={18}
+              color={theme.colors.onPrimary}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+            <AppText
+              variant="labelMedium"
+              style={[styles.createButtonLabel, { color: theme.colors.onPrimary }]}
+            >
+              {EVENT_MESSAGES.createShortButton}
+            </AppText>
+          </Pressable>
         </View>
       </View>
 
+      {/* Main Scrollable Content */}
       <FlatList
         data={items}
         keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={items.length === 0 ? styles.emptyContainer : styles.listContent}
+        ListHeaderComponent={listHeader}
+        contentContainerStyle={[
+          styles.listContent,
+          items.length === 0 ? styles.listContentEmpty : undefined,
+        ]}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void loadData()} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadData()}
+            colors={[theme.colors.primary]}
+            tintColor={theme.colors.primary}
+          />
         }
         renderItem={({ item }) => (
           <NotificationRow item={item} onPress={() => void handlePressItem(item)} />
@@ -266,23 +484,153 @@ export const NotificationsScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  headerBlock: { paddingHorizontal: 16, paddingTop: 12 },
-  header: { marginBottom: 10 },
-  permBanner: { padding: 12, marginBottom: 10 },
-  settingsBtn: { marginTop: 8, alignSelf: 'flex-start' },
-  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-  actionBtn: { flexGrow: 1 },
-  listContent: { padding: 16 },
-  emptyContainer: { flexGrow: 1, padding: 16 },
-  row: {
+  container: {
+    flex: 1,
+  },
+  topAppBarOuter: {
+    width: '100%',
+    paddingBottom: 14,
+  },
+  topAppBarInner: {
+    width: '100%',
+    maxWidth: 540,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  brandGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 1,
+  },
+  brandBadge: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarTitle: {
+    fontWeight: '600',
+    letterSpacing: -0.15,
+  },
+  createButton: {
+    minWidth: MIN_TOUCH,
     minHeight: MIN_TOUCH,
-    padding: 12,
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  createButtonLabel: {
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  listContent: {
+    width: '100%',
+    maxWidth: 540,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 28,
+  },
+  listContentEmpty: {
+    flexGrow: 1,
+  },
+  actionsSection: {
+    gap: 14,
+    marginBottom: 12,
+  },
+  permBanner: {
+    padding: 16,
+    gap: 10,
+  },
+  settingsBtn: {
+    alignSelf: 'flex-start',
+    borderRadius: 9999,
+  },
+  secondaryPillButton: {
+    width: '100%',
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  secondaryPillText: {
+    fontWeight: '600',
+  },
+  sectionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sectionTitle: {
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  tertiaryPillButton: {
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 10,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  tertiaryPillText: {
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  notificationCard: {
+    minHeight: MIN_TOUCH,
+    padding: 16,
     marginBottom: 10,
     flexDirection: 'row',
     alignItems: 'flex-start',
+    gap: 14,
   },
-  rowIcon: { marginRight: 10, marginTop: 2 },
-  rowBody: { flex: 1 },
-  dateText: { marginTop: 6 },
+  iconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 9999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  cardTopLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cardTitle: {
+    flex: 1,
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  statusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 9999,
+  },
+  statusPillLabel: {
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  timestampText: {
+    fontVariant: ['tabular-nums'],
+  },
 });

@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { HelperText, TextInput, useTheme } from 'react-native-paper';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { useTheme } from 'react-native-paper';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
+import { AuthBrandHeader, authHeaderTitleStyle } from '../components/AuthBrandHeader';
+import { AuthTextField } from '../components/AuthTextField';
 import { LiveRegion } from '../components/LiveRegion';
 import { AUTH_MESSAGES } from '../constants/messages';
 import { ApiError } from '../services/api';
@@ -16,6 +19,7 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 
 export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
   const theme = useTheme<AppTheme>();
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const headerRef = useFocusOnMount();
 
   const [email, setEmail] = useState('');
@@ -46,70 +50,92 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
+  const cardBorderColor = theme.custom?.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: theme.colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
-          <AppText
-            ref={headerRef as never}
-            variant="headlineMedium"
-            accessibilityRole="header"
-            style={[styles.title, { color: theme.colors.onBackground }]}
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          { paddingBottom: 32 + insets.bottom },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.mainContent}>
+          <AuthBrandHeader
+            title={
+              <AppText
+                ref={headerRef as never}
+                variant="headlineMedium"
+                accessibilityRole="header"
+                style={[authHeaderTitleStyle, { color: theme.colors.onSurface }]}
+              >
+                {AUTH_MESSAGES.forgotTitle}
+              </AppText>
+            }
+            subtitle="Ingresa tu correo electrónico y te enviaremos un código de 6 dígitos válido por 15 minutos."
+            icon="lock-reset"
+          />
+
+          <View
+            style={[
+              styles.authCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: cardBorderColor,
+                borderWidth: theme.custom?.borderWidth ?? 1,
+                borderRadius: theme.custom?.altoContraste ? 12 : 24,
+              },
+            ]}
           >
-            {AUTH_MESSAGES.forgotTitle}
-          </AppText>
-          <AppText
-            variant="bodyMedium"
-            style={[styles.subtitle, { color: theme.colors.onSurfaceVariant }]}
-          >
-            Ingresa tu correo electrónico y te enviaremos un código de 6 dígitos válido por 15 minutos.
-          </AppText>
+            <AuthTextField
+              label={AUTH_MESSAGES.emailLabel}
+              icon="email-outline"
+              value={email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (emailError) setEmailError(null);
+              }}
+              placeholder={AUTH_MESSAGES.emailPlaceholder}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
+              error={emailError}
+              testID="forgot-email"
+            />
 
-          {infoMessage ? (
-            <LiveRegion message={infoMessage} politeness="polite" visible tone="info" />
-          ) : null}
-          {errorMessage ? (
-            <LiveRegion message={errorMessage} politeness="assertive" visible tone="error" />
-          ) : null}
+            {infoMessage ? (
+              <LiveRegion message={infoMessage} politeness="polite" visible tone="info" />
+            ) : null}
+            {errorMessage ? (
+              <LiveRegion message={errorMessage} politeness="assertive" visible tone="error" />
+            ) : null}
 
-          <TextInput
-            label={AUTH_MESSAGES.emailLabel}
-            accessibilityLabel={AUTH_MESSAGES.emailLabel}
-            value={email}
-            onChangeText={(text) => {
-              setEmail(text);
-              if (emailError) setEmailError(null);
-            }}
-            mode="outlined"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            error={Boolean(emailError)}
-            testID="forgot-email"
-            style={styles.input}
-          />
-          {emailError ? (
-            <HelperText type="error" visible>
-              {emailError}
-            </HelperText>
-          ) : null}
+            <AppButton
+              label={AUTH_MESSAGES.forgotButton}
+              onPress={handleSubmit}
+              loading={submitting}
+              testID="forgot-submit"
+              style={styles.primaryPillButton}
+            />
 
-          <AppButton
-            label={AUTH_MESSAGES.forgotButton}
-            onPress={handleSubmit}
-            loading={submitting}
-            testID="forgot-submit"
-            style={styles.button}
-          />
-
-          <AppButton
-            label={AUTH_MESSAGES.goToReset}
-            mode="outlined"
-            onPress={() => navigation.navigate('ResetPassword', { email: email.trim() || undefined })}
-            style={styles.button}
-          />
+            <AppButton
+              label={AUTH_MESSAGES.goToReset}
+              mode="outlined"
+              onPress={() =>
+                navigation.navigate('ResetPassword', { email: email.trim() || undefined })
+              }
+              style={styles.secondaryPillButton}
+            />
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -118,10 +144,33 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: 'center', padding: 20 },
-  card: { width: '100%', maxWidth: 440, alignSelf: 'center' },
-  title: { marginBottom: 8 },
-  subtitle: { marginBottom: 16 },
-  input: { marginBottom: 8 },
-  button: { marginTop: 12 },
+  container: {
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 448,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    justifyContent: 'center',
+  },
+  mainContent: {
+    gap: 24,
+  },
+  authCard: {
+    width: '100%',
+    padding: 24,
+    gap: 16,
+  },
+  primaryPillButton: {
+    width: '100%',
+    minHeight: 48,
+    borderRadius: 9999,
+    paddingHorizontal: 24,
+  },
+  secondaryPillButton: {
+    width: '100%',
+    minHeight: 48,
+    borderRadius: 9999,
+    paddingHorizontal: 24,
+  },
 });

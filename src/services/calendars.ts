@@ -38,13 +38,13 @@ export async function fetchCalendarConnections(): Promise<CalendarConnectionInfo
 export async function connectCalendarProvider(
   provider: CalendarProviderName
 ): Promise<{ modo: 'real' | 'sandbox'; connections: CalendarConnectionInfo[] }> {
+  const returnUrl = Linking.createURL('calendars');
   const res = await apiFetch<{ modo: 'real' | 'sandbox'; authUrl?: string; conectado?: boolean }>(
     `/calendars/${provider}/connect`,
-    { method: 'POST' }
+    { method: 'POST', body: { returnUrl } }
   );
 
   if (res.modo === 'real' && res.authUrl) {
-    const returnUrl = Linking.createURL('calendars');
     await WebBrowser.openAuthSessionAsync(res.authUrl, returnUrl);
   }
 

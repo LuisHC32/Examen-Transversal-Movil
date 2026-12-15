@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from 'react-native-paper';
 import { A11Y_LABELS, SYNC_MESSAGES } from '../constants/messages';
 import type { RealtimeMode } from '../services/realtime';
-import { AppTheme, MIN_TOUCH } from '../theme/theme';
+import type { AppTheme } from '../theme/theme';
 import { AppButton } from './AppButton';
 import { AppText } from './AppText';
 
@@ -54,25 +54,18 @@ export const SyncBanner: React.FC<SyncBannerProps> = ({
     icon = 'cloud-check-outline';
     bg = theme.colors.secondaryContainer;
     fg = theme.colors.onSecondaryContainer;
-  } else if (realtimeMode === 'realtime') {
-    text = SYNC_MESSAGES.realtimeActive;
-    icon = 'lightning-bolt-outline';
-    bg = theme.colors.secondaryContainer;
-    fg = theme.colors.onSecondaryContainer;
-  } else if (realtimeMode === 'polling') {
-    text = SYNC_MESSAGES.pollingActive;
-    icon = 'refresh';
-    bg = theme.colors.surfaceVariant;
+  } else if (pendingCount > 0) {
+    text = `${pendingCount} cambios pendientes de sincronizar`;
+    icon = 'cloud-outline';
+    bg = theme.custom.surfaceContainerLow;
     fg = theme.colors.onSurfaceVariant;
   } else {
-    text =
-      pendingCount > 0
-        ? `${pendingCount} cambios pendientes de sincronizar`
-        : SYNC_MESSAGES.pollingActive;
-    icon = 'cloud-outline';
-    bg = theme.colors.surfaceVariant;
-    fg = theme.colors.onSurfaceVariant;
+    return null;
   }
+
+  const borderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
 
   return (
     <View
@@ -83,16 +76,16 @@ export const SyncBanner: React.FC<SyncBannerProps> = ({
         styles.banner,
         {
           backgroundColor: bg,
-          borderColor: theme.colors.outline,
+          borderColor,
           borderWidth: theme.custom.borderWidth,
-          borderRadius: theme.roundness,
+          borderRadius: theme.custom.altoContraste ? 8 : 12,
         },
       ]}
     >
       <View style={styles.left}>
         <MaterialCommunityIcons
           name={icon as never}
-          size={18}
+          size={16}
           color={fg}
           style={styles.icon}
           accessible={false}
@@ -119,10 +112,8 @@ export const SyncBanner: React.FC<SyncBannerProps> = ({
 
 const styles = StyleSheet.create({
   banner: {
-    minHeight: MIN_TOUCH,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    marginBottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

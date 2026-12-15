@@ -1,12 +1,22 @@
 import React from 'react';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PaperProvider } from 'react-native-paper';
 import { AuthProvider } from '../src/context/AuthContext';
+import { EventsProvider } from '../src/context/EventsContext';
 import { PreferencesProvider } from '../src/context/PreferencesContext';
+import { toLocalDateKey } from '../src/components/MonthCalendar';
 import { CalendarsScreen } from '../src/screens/CalendarsScreen';
+import { CalendarSettingsScreen } from '../src/screens/CalendarSettingsScreen';
 import { setOnline } from '../src/services/network';
 import { clearSession, saveSession } from '../src/services/session';
+import { saveStoredEvents } from '../src/services/storage';
 import { normalTheme } from '../src/theme/theme';
+import type { LocalEvent } from '../src/types/Event';
+
+const Stack = createNativeStackNavigator();
 
 describe('CalendarsScreen', () => {
   const originalFetch = global.fetch;
@@ -110,11 +120,19 @@ describe('CalendarsScreen', () => {
       <PreferencesProvider>
         <PaperProvider theme={normalTheme}>
           <AuthProvider>
-            <CalendarsScreen />
+            <NavigationContainer>
+              <Stack.Navigator>
+                <Stack.Screen name="Calendarios" component={CalendarsScreen} />
+                <Stack.Screen name="CalendarSettings" component={CalendarSettingsScreen} />
+              </Stack.Navigator>
+            </NavigationContainer>
           </AuthProvider>
         </PaperProvider>
       </PreferencesProvider>
     );
+
+    // Abrir la vista dedicada de sincronización desde el engranaje
+    await fireEvent.press(screen.getByTestId('cal-open-settings'));
 
     await waitFor(() => {
       expect(screen.getByTestId('cal-connect-google')).toBeTruthy();
@@ -150,5 +168,113 @@ describe('CalendarsScreen', () => {
     await waitFor(() => {
       expect(screen.getByText('2 eventos sincronizados')).toBeTruthy();
     });
+  });
+
+  it('muestra el calendario mensual con los eventos y filtra al seleccionar un día', async () => {
+    await AsyncStorage.clear();
+    setOnline(false);
+
+    const now = new Date();
+    const day1 = new Date(now.getFullYear(), now.getMonth(), 10, 15, 0, 0);
+    const day2 = new Date(now.getFullYear(), now.getMonth(), 15, 18, 0, 0);
+    const day1Key = toLocalDateKey(day1);
+    const day2Key = toLocalDateKey(day2);
+
+    const sampleEvents: LocalEvent[] = [
+      {
+        id: 'cal-ev-1',
+        remoteId: 101,
+        ownerId: 1,
+        titulo: 'Taller de diseño',
+        descripcion: 'Sesión práctica',
+        categoria: 'cultura',
+        etiquetas: [],
+        startsAt: day1.toISOString(),
+        endsAt: new Date(day1.getTime() + 3600000).toISOString(),
+        zonaHoraria: 'America/Santiago',
+        lugar: 'Centro Cultural',
+        latitude: null,
+        longitude: null,
+        estado: 'publicado',
+        visibilidad: 'publico',
+        cupo: 20,
+        provider: null,
+        externalId: null,
+        version: 1,
+        createdAt: day1.toISOString(),
+        updatedAt: day1.toISOString(),
+        miAsistencia: 'asistire',
+        asistentesConfirmados: 2,
+        pendingSync: false,
+      },
+      {
+        id: 'cal-ev-2',
+        remoteId: 102,
+        ownerId: 1,
+        titulo: 'Concierto acústico',
+        descripcion: 'Música al aire libre',
+        categoria: 'musica',
+        etiquetas: [],
+        startsAt: day2.toISOString(),
+        endsAt: new Date(day2.getTime() + 3600000).toISOString(),
+        zonaHoraria: 'America/Santiago',
+        lugar: 'Parque Central',
+        latitude: null,
+        longitude: null,
+        estado: 'publicado',
+        visibilidad: 'publico',
+        cupo: 50,
+        provider: null,
+        externalId: null,
+        version: 1,
+        createdAt: day2.toISOString(),
+        updatedAt: day2.toISOString(),
+        miAsistencia: null,
+        asistentesConfirmados: 5,
+        pendingSync: false,
+      },
+    ];
+
+    await saveStoredEvents(sampleEvents);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <CalendarsScreen />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Taller de diseño')).toBeTruthy();
+      expect(screen.getByText('Concierto acústico')).toBeTruthy();
+    });
+
+    // Seleccionar día 15 filtra solo al evento de ese día
+    await fireEvent.press(screen.getByTestId(`cal-day-${day2Key}`));
+    await waitFor(() => {
+      expect(screen.queryByText('Taller de diseño')).toBeNull();
+      expect(screen.getByText('Concierto acústico')).toBeTruthy();
+    });
+
+    // Seleccionar día 10 muestra el evento del día 10
+    await fireEvent.press(screen.getByTestId(`cal-day-${day1Key}`));
+    await waitFor(() => {
+      expect(screen.getByText('Taller de diseño')).toBeTruthy();
+      expect(screen.queryByText('Concierto acústico')).toBeNull();
+    });
+
+    // Volver a ver todo el mes restaura ambos eventos
+    await fireEvent.press(screen.getByTestId('cal-show-month'));
+    await waitFor(() => {
+      expect(screen.getByText('Taller de diseño')).toBeTruthy();
+      expect(screen.getByText('Concierto acústico')).toBeTruthy();
+    });
+
+    setOnline(true);
   });
 });

@@ -1,10 +1,20 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { HelperText, TextInput, useTheme } from 'react-native-paper';
+import React, { useContext, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { useTheme } from 'react-native-paper';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
+import { AuthBrandHeader, authHeaderTitleStyle } from '../components/AuthBrandHeader';
+import { AuthTertiaryButton } from '../components/AuthTertiaryButton';
+import { AuthTextField, type AuthTextInputRef } from '../components/AuthTextField';
 import { LiveRegion } from '../components/LiveRegion';
 import { AUTH_MESSAGES } from '../constants/messages';
 import { ApiError } from '../services/api';
@@ -16,7 +26,10 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'ResetPassword'>;
 
 export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
   const theme = useTheme<AppTheme>();
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const headerRef = useFocusOnMount();
+  const codeInputRef = useRef<AuthTextInputRef | null>(null);
+  const passwordInputRef = useRef<AuthTextInputRef | null>(null);
 
   const [email, setEmail] = useState(route.params?.email ?? '');
   const [code, setCode] = useState('');
@@ -72,106 +85,131 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const cardBorderColor = theme.custom?.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: theme.colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
-          <AppText
-            ref={headerRef as never}
-            variant="headlineMedium"
-            accessibilityRole="header"
-            style={[styles.title, { color: theme.colors.onBackground }]}
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          { paddingBottom: 32 + insets.bottom },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.mainContent}>
+          <AuthBrandHeader
+            title={
+              <AppText
+                ref={headerRef as never}
+                variant="headlineMedium"
+                accessibilityRole="header"
+                style={[authHeaderTitleStyle, { color: theme.colors.onSurface }]}
+              >
+                {AUTH_MESSAGES.resetTitle}
+              </AppText>
+            }
+            subtitle="Ingresa el código recibido y define tu nueva contraseña."
+            icon="shield-key-outline"
+          />
+
+          <View
+            style={[
+              styles.authCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: cardBorderColor,
+                borderWidth: theme.custom?.borderWidth ?? 1,
+                borderRadius: theme.custom?.altoContraste ? 12 : 24,
+              },
+            ]}
           >
-            {AUTH_MESSAGES.resetTitle}
-          </AppText>
+            <AuthTextField
+              label={AUTH_MESSAGES.emailLabel}
+              icon="email-outline"
+              value={email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (emailError) setEmailError(null);
+              }}
+              placeholder={AUTH_MESSAGES.emailPlaceholder}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
+              onSubmitEditing={() => codeInputRef.current?.focus()}
+              error={emailError}
+              testID="reset-email"
+            />
 
-          {successMessage ? (
-            <LiveRegion message={successMessage} politeness="polite" visible tone="info" />
-          ) : null}
-          {errorMessage ? (
-            <LiveRegion message={errorMessage} politeness="assertive" visible tone="error" />
-          ) : null}
+            <AuthTextField
+              label={AUTH_MESSAGES.codeLabel}
+              icon="key-outline"
+              value={code}
+              onChangeText={(text) => {
+                setCode(text);
+                if (codeError) setCodeError(null);
+              }}
+              placeholder={AUTH_MESSAGES.codePlaceholder}
+              keyboardType="number-pad"
+              maxLength={6}
+              returnKeyType="next"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
+              error={codeError}
+              testID="reset-code"
+              inputRef={codeInputRef}
+            />
 
-          <TextInput
-            label={AUTH_MESSAGES.emailLabel}
-            accessibilityLabel={AUTH_MESSAGES.emailLabel}
-            value={email}
-            onChangeText={(text) => {
-              setEmail(text);
-              if (emailError) setEmailError(null);
-            }}
-            mode="outlined"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            error={Boolean(emailError)}
-            testID="reset-email"
-            style={styles.input}
-          />
-          {emailError ? (
-            <HelperText type="error" visible>
-              {emailError}
-            </HelperText>
-          ) : null}
+            <AuthTextField
+              label={AUTH_MESSAGES.newPasswordLabel}
+              icon="lock-outline"
+              value={newPassword}
+              onChangeText={(text) => {
+                setNewPassword(text);
+                if (passwordError) setPasswordError(null);
+              }}
+              placeholder={AUTH_MESSAGES.registerPasswordPlaceholder}
+              isPassword
+              autoCapitalize="none"
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
+              error={passwordError}
+              testID="reset-password"
+              togglePasswordTestID="reset-toggle-password"
+              inputRef={passwordInputRef}
+            />
 
-          <TextInput
-            label={AUTH_MESSAGES.codeLabel}
-            accessibilityLabel={AUTH_MESSAGES.codeLabel}
-            value={code}
-            onChangeText={(text) => {
-              setCode(text);
-              if (codeError) setCodeError(null);
-            }}
-            mode="outlined"
-            keyboardType="number-pad"
-            maxLength={6}
-            error={Boolean(codeError)}
-            testID="reset-code"
-            style={styles.input}
-          />
-          {codeError ? (
-            <HelperText type="error" visible>
-              {codeError}
-            </HelperText>
-          ) : null}
+            {successMessage ? (
+              <LiveRegion message={successMessage} politeness="polite" visible tone="info" />
+            ) : null}
+            {errorMessage ? (
+              <LiveRegion message={errorMessage} politeness="assertive" visible tone="error" />
+            ) : null}
 
-          <TextInput
-            label={AUTH_MESSAGES.newPasswordLabel}
-            accessibilityLabel={AUTH_MESSAGES.newPasswordLabel}
-            value={newPassword}
-            onChangeText={(text) => {
-              setNewPassword(text);
-              if (passwordError) setPasswordError(null);
-            }}
-            mode="outlined"
-            secureTextEntry
-            autoCapitalize="none"
-            error={Boolean(passwordError)}
-            testID="reset-password"
-            style={styles.input}
-          />
-          {passwordError ? (
-            <HelperText type="error" visible>
-              {passwordError}
-            </HelperText>
-          ) : null}
+            <AppButton
+              label={AUTH_MESSAGES.resetButton}
+              onPress={handleSubmit}
+              loading={submitting}
+              testID="reset-submit"
+              style={styles.primaryPillButton}
+            />
+          </View>
 
-          <AppButton
-            label={AUTH_MESSAGES.resetButton}
-            onPress={handleSubmit}
-            loading={submitting}
-            testID="reset-submit"
-            style={styles.button}
-          />
-
-          <AppButton
-            label={AUTH_MESSAGES.goToLogin}
-            mode="text"
-            onPress={() => navigation.navigate('Login')}
-            style={styles.button}
-          />
+          <View style={styles.footer}>
+            <AuthTertiaryButton
+              label={AUTH_MESSAGES.goToLogin}
+              variant="labelLarge"
+              onPress={() => navigation.navigate('Login')}
+              testID="reset-go-login"
+            />
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -180,9 +218,30 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: 'center', padding: 20 },
-  card: { width: '100%', maxWidth: 440, alignSelf: 'center' },
-  title: { marginBottom: 16 },
-  input: { marginBottom: 8 },
-  button: { marginTop: 12 },
+  container: {
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 448,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    justifyContent: 'center',
+  },
+  mainContent: {
+    gap: 24,
+  },
+  authCard: {
+    width: '100%',
+    padding: 24,
+    gap: 16,
+  },
+  primaryPillButton: {
+    width: '100%',
+    minHeight: 48,
+    borderRadius: 9999,
+    paddingHorizontal: 24,
+  },
+  footer: {
+    alignItems: 'center',
+  },
 });

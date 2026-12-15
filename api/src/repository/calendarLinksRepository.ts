@@ -134,6 +134,27 @@ export async function deleteCalendarLink(
   );
 }
 
+export async function deleteCalendarLinksForConnection(
+  userId: number,
+  provider: CalendarProviderName
+): Promise<void> {
+  await pool.query(
+    `DELETE FROM calendar_links WHERE user_id = $1 AND provider = $2`,
+    [userId, provider]
+  );
+}
+
+export async function deleteSandboxCalendarLinks(
+  userId: number,
+  provider: CalendarProviderName
+): Promise<void> {
+  await pool.query(
+    `DELETE FROM calendar_links
+     WHERE user_id = $1 AND provider = $2 AND external_id LIKE 'sb-exp-%'`,
+    [userId, provider]
+  );
+}
+
 export async function listRetryableCalendarLinks(): Promise<CalendarLinkRow[]> {
   const res = await pool.query<RawLink>(
     `SELECT id, event_id, user_id, provider, external_id, etag, sync_estado, ultimo_error, intentos, synced_at

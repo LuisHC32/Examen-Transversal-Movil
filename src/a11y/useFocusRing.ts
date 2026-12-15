@@ -22,7 +22,7 @@ export function useFocusRing(): {
         outlineWidth: 3,
         outlineStyle: 'solid',
         outlineOffset: 2,
-        outlineColor: theme.custom?.focusRingColor ?? '#1D4ED8',
+        outlineColor: theme.custom?.focusRingColor ?? '#005230',
       } as ViewStyle)
     : undefined;
 

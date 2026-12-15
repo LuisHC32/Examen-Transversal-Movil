@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Card, useTheme } from 'react-native-paper';
+import { useTheme } from 'react-native-paper';
 import { useFocusRing } from '../a11y/useFocusRing';
 import { SHARE_MESSAGES } from '../constants/messages';
 import { formatDateTimeCL } from '../services/dates';
@@ -24,6 +24,9 @@ const SimilarEventRow: React.FC<{
   const theme = useTheme<AppTheme>();
   const { focusHandlers, focusRingStyle } = useFocusRing();
   const clickable = Boolean(onPress && (item.evento.id || item.evento.localId));
+  const subtleBorderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
 
   return (
     <Pressable
@@ -34,25 +37,33 @@ const SimilarEventRow: React.FC<{
         item.evento.startsAt
       )}, ${item.motivos.join(', ')}`}
       {...focusHandlers}
-      style={[
-        styles.row,
+      style={({ pressed }) => [
+        styles.itemCard,
         {
-          borderColor: theme.colors.outline,
+          backgroundColor:
+            pressed && clickable ? theme.custom.surfaceContainerLow : theme.colors.surface,
+          borderColor: subtleBorderColor,
           borderWidth: theme.custom.borderWidth,
-          borderRadius: theme.roundness,
+          borderRadius: theme.custom.altoContraste ? 10 : 16,
         },
         focusRingStyle,
       ]}
     >
-      <AppText variant="titleSmall" style={{ color: theme.colors.onSurface }}>
+      <AppText
+        variant="titleMedium"
+        style={[styles.itemTitle, { color: theme.colors.onSurface }]}
+      >
         {item.evento.titulo}
       </AppText>
-      <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+      <AppText
+        variant="bodySmall"
+        style={[styles.itemMeta, { color: theme.colors.onSurfaceVariant }]}
+      >
         {formatDateTimeCL(item.evento.startsAt)}
         {item.evento.lugar ? ` · ${item.evento.lugar}` : ''}
       </AppText>
       {item.motivos.length > 0 ? (
-        <AppText variant="labelSmall" style={{ color: theme.colors.primary, marginTop: 4 }}>
+        <AppText variant="bodySmall" style={{ color: theme.colors.primary }}>
           {item.motivos.join(' · ')}
         </AppText>
       ) : null}
@@ -84,58 +95,84 @@ export const SimilarEvents: React.FC<SimilarEventsProps> = ({
     };
   }, [event.id, event.remoteId, localPool.length, plan]);
 
+  const subtleBorderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+
   return (
-    <Card
-      style={[
-        styles.card,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.outline,
-          borderWidth: theme.custom.borderWidth,
-        },
-      ]}
-    >
-      <Card.Content>
-        <AppText variant="titleMedium" accessibilityRole="header" style={styles.header}>
-          {SHARE_MESSAGES.similarTitle}
+    <View style={styles.section} accessibilityLabel={SHARE_MESSAGES.similarTitle}>
+      <AppText
+        variant="titleMedium"
+        accessibilityRole="header"
+        style={[styles.sectionTitle, { color: theme.colors.onSurface }]}
+      >
+        {SHARE_MESSAGES.similarTitle}
+      </AppText>
+
+      {offlineFallback ? (
+        <AppText
+          variant="bodySmall"
+          style={{ color: theme.colors.onSurfaceVariant }}
+        >
+          {SHARE_MESSAGES.similarOfflineNotice}
         </AppText>
+      ) : null}
 
-        {offlineFallback ? (
-          <AppText
-            variant="bodySmall"
-            style={[styles.notice, { color: theme.colors.onSurfaceVariant }]}
-          >
-            {SHARE_MESSAGES.similarOfflineNotice}
-          </AppText>
-        ) : null}
-
-        {items.length === 0 ? (
+      {items.length === 0 ? (
+        <View
+          style={[
+            styles.emptyBox,
+            {
+              backgroundColor: theme.custom.surfaceContainerLow,
+              borderColor: subtleBorderColor,
+              borderWidth: theme.custom.borderWidth,
+              borderRadius: theme.custom.altoContraste ? 10 : 16,
+            },
+          ]}
+        >
           <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
             No encontramos eventos similares por ahora.
           </AppText>
-        ) : (
-          <View style={styles.list}>
-            {items.map((item, idx) => (
-              <SimilarEventRow
-                key={`${item.evento.id ?? item.evento.localId ?? idx}`}
-                item={item}
-                onPress={onSelectEvent ? () => onSelectEvent(item) : undefined}
-              />
-            ))}
-          </View>
-        )}
-      </Card.Content>
-    </Card>
+        </View>
+      ) : (
+        <View style={styles.list}>
+          {items.map((item, idx) => (
+            <SimilarEventRow
+              key={`${item.evento.id ?? item.evento.localId ?? idx}`}
+              item={item}
+              onPress={onSelectEvent ? () => onSelectEvent(item) : undefined}
+            />
+          ))}
+        </View>
+      )}
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: { marginBottom: 14 },
-  header: { marginBottom: 8 },
-  notice: { marginBottom: 8 },
-  list: { gap: 8 },
-  row: {
+  section: {
+    gap: 10,
+  },
+  sectionTitle: {
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  list: {
+    gap: 10,
+  },
+  itemCard: {
     minHeight: MIN_TOUCH,
-    padding: 10,
+    padding: 16,
+    gap: 4,
+  },
+  itemTitle: {
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  itemMeta: {
+    fontVariant: ['tabular-nums'],
+  },
+  emptyBox: {
+    padding: 16,
   },
 });

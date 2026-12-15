@@ -7,6 +7,10 @@ import {
   updateConnectionAutoSync,
   upsertConnection,
 } from '../repository/calendarConnectionsRepository';
+import {
+  deleteCalendarLinksForConnection,
+  deleteSandboxCalendarLinks,
+} from '../repository/calendarLinksRepository';
 import { getEventRemindersForUser } from '../repository/notificationsRepository';
 import { getOrCreatePreferences } from '../repository/preferencesRepository';
 import {
@@ -14,6 +18,7 @@ import {
   createOAuthState,
   importFromIcsContent,
   importFromProvider,
+  isSafeOAuthReturnUrl,
   previewProviderEvents,
   syncEventsToProvider,
   verifyAndConsumeOAuthState,
@@ -127,7 +132,9 @@ export async function connectProviderHandler(
       return;
     }
 
-    const state = createOAuthState(req.user!.id, providerName);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const safeReturnUrl = isSafeOAuthReturnUrl(body.returnUrl);
+    const state = createOAuthState(req.user!.id, providerName, safeReturnUrl);
     const authUrl = adapter.getAuthUrl(state);
     res.status(200).json({
       modo: 'real',
@@ -187,6 +194,14 @@ export async function oauthCallbackHandler(
       refreshTokenEnc: tokens.refreshToken ? encryptToken(tokens.refreshToken) : null,
       expiresAt: tokens.expiresAt,
     });
+    await deleteSandboxCalendarLinks(verified.userId, providerName);
+
+    if (verified.returnUrl) {
+      const target = new URL(verified.returnUrl);
+      target.searchParams.set('connected', providerName);
+      res.redirect(302, target.toString());
+      return;
+    }
 
     const providerLabel = providerName === 'google' ? 'Google Calendar' : 'Outlook Calendar';
     res
@@ -213,6 +228,7 @@ export async function disconnectProviderHandler(
     }
 
     await deleteConnection(req.user!.id, providerName);
+    await deleteCalendarLinksForConnection(req.user!.id, providerName);
     res.status(204).send();
   } catch (err) {
     next(err);

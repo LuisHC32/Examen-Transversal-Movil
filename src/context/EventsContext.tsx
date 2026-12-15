@@ -83,6 +83,7 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const eventsRef = useRef<LocalEvent[]>([]);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recentClientIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -102,6 +103,13 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
+    }
+  }, []);
+
+  const clearLastSyncedTimer = useCallback(() => {
+    if (lastSyncedTimerRef.current) {
+      clearTimeout(lastSyncedTimerRef.current);
+      lastSyncedTimerRef.current = null;
     }
   }, []);
 
@@ -150,7 +158,12 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       await refreshQueueCounters();
       if (res.synced > 0) {
+        clearLastSyncedTimer();
         setLastSyncedCount(res.synced);
+        lastSyncedTimerRef.current = setTimeout(() => {
+          setLastSyncedCount(0);
+          lastSyncedTimerRef.current = null;
+        }, 5000);
       }
       if (res.conflictMessage) {
         setNotice(res.conflictMessage);
@@ -163,7 +176,7 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } finally {
       setSyncing(false);
     }
-  }, [user, clearRetryTimer, refreshQueueCounters]);
+  }, [user, clearRetryTimer, clearLastSyncedTimer, refreshQueueCounters]);
 
   const reconcileNow = useCallback(async () => {
     if (!user || !isOnline()) return;
@@ -271,12 +284,14 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsub();
       appStateSub?.remove?.();
       clearRetryTimer();
+      clearLastSyncedTimer();
     };
-  }, [user, syncNow, reconcileNow, clearRetryTimer]);
+  }, [user, syncNow, reconcileNow, clearRetryTimer, clearLastSyncedTimer]);
 
   useEffect(() => {
     if (!user) {
       clearRetryTimer();
+      clearLastSyncedTimer();
       setEvents([]);
       setExploreEvents([]);
       setPendingCount(0);
@@ -311,7 +326,7 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       active = false;
     };
-  }, [user, clearRetryTimer, refreshEvents, refreshExplore, refreshQueueCounters]);
+  }, [user, clearRetryTimer, clearLastSyncedTimer, refreshEvents, refreshExplore, refreshQueueCounters]);
 
   // Punto único de mutación: local primero + cola offline
   const applyMutation = useCallback(

@@ -1,10 +1,20 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { HelperText, TextInput, useTheme } from 'react-native-paper';
+import React, { useContext, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { useTheme } from 'react-native-paper';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
+import { AuthBrandHeader, authHeaderTitleStyle } from '../components/AuthBrandHeader';
+import { AuthTertiaryButton } from '../components/AuthTertiaryButton';
+import { AuthTextField, type AuthTextInputRef } from '../components/AuthTextField';
 import { LiveRegion } from '../components/LiveRegion';
 import { AUTH_MESSAGES } from '../constants/messages';
 import { useAuth } from '../context/AuthContext';
@@ -16,8 +26,10 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
 export const LoginScreen: React.FC<Props> = ({ navigation }) => {
   const theme = useTheme<AppTheme>();
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const { login, sessionMessage, clearSessionMessage } = useAuth();
   const headerRef = useFocusOnMount();
+  const passwordInputRef = useRef<AuthTextInputRef | null>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,7 +52,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
     }
 
     if (!password) {
-      setPasswordError('Ingresa tu contraseña.');
+      setPasswordError(AUTH_MESSAGES.passwordRequired);
       valid = false;
     } else {
       setPasswordError(null);
@@ -65,111 +77,134 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
+  const cardBorderColor = theme.custom?.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: theme.colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingTop: 32 + insets.top,
+            paddingBottom: 32 + insets.bottom,
+          },
+        ]}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.card}>
-          <AppText
-            ref={headerRef as never}
-            variant="headlineMedium"
-            accessibilityRole="header"
-            style={[styles.title, { color: theme.colors.onBackground }]}
-          >
-            {AUTH_MESSAGES.loginTitle}
-          </AppText>
-          <AppText
-            variant="bodyMedium"
-            style={[styles.subtitle, { color: theme.colors.onSurfaceVariant }]}
-          >
-            {AUTH_MESSAGES.loginSubtitle}
-          </AppText>
+        <View style={styles.mainContent}>
+          <AuthBrandHeader
+            title={
+              <AppText
+                ref={headerRef as never}
+                variant="headlineMedium"
+                accessibilityRole="header"
+                style={[authHeaderTitleStyle, { color: theme.colors.onSurface }]}
+              >
+                {AUTH_MESSAGES.brandName}
+              </AppText>
+            }
+            subtitle={AUTH_MESSAGES.loginSubtitle}
+          />
 
-          {sessionMessage ? (
-            <LiveRegion message={sessionMessage} politeness="assertive" visible tone="error" />
-          ) : null}
-
-          {formError ? (
-            <LiveRegion
-              message={formError}
-              politeness="assertive"
-              visible
-              tone="error"
-              testID="login-error"
+          <View
+            accessibilityLabel={AUTH_MESSAGES.loginFormAriaLabel}
+            style={[
+              styles.authCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: cardBorderColor,
+                borderWidth: theme.custom?.borderWidth ?? 1,
+                borderRadius: theme.custom?.altoContraste ? 12 : 24,
+              },
+            ]}
+          >
+            <AuthTextField
+              label={AUTH_MESSAGES.emailLabel}
+              icon="email-outline"
+              value={email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (emailError) setEmailError(null);
+              }}
+              placeholder={AUTH_MESSAGES.emailPlaceholder}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
+              error={emailError}
+              testID="login-email"
             />
-          ) : null}
 
-          <TextInput
-            label={AUTH_MESSAGES.emailLabel}
-            accessibilityLabel={AUTH_MESSAGES.emailLabel}
-            value={email}
-            onChangeText={(text) => {
-              setEmail(text);
-              if (emailError) setEmailError(null);
-            }}
-            mode="outlined"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            textContentType="emailAddress"
-            error={Boolean(emailError)}
-            testID="login-email"
-            style={styles.input}
-          />
-          {emailError ? (
-            <HelperText type="error" visible>
-              {emailError}
-            </HelperText>
-          ) : null}
+            <AuthTextField
+              label={AUTH_MESSAGES.passwordLabel}
+              icon="lock-outline"
+              value={password}
+              onChangeText={(text) => {
+                setPassword(text);
+                if (passwordError) setPasswordError(null);
+              }}
+              placeholder={AUTH_MESSAGES.passwordPlaceholder}
+              isPassword
+              autoCapitalize="none"
+              autoComplete="password"
+              textContentType="password"
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
+              error={passwordError}
+              testID="login-password"
+              togglePasswordTestID="login-toggle-password"
+              inputRef={passwordInputRef}
+            />
 
-          <TextInput
-            label={AUTH_MESSAGES.passwordLabel}
-            accessibilityLabel={AUTH_MESSAGES.passwordLabel}
-            value={password}
-            onChangeText={(text) => {
-              setPassword(text);
-              if (passwordError) setPasswordError(null);
-            }}
-            mode="outlined"
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete="password"
-            textContentType="password"
-            error={Boolean(passwordError)}
-            testID="login-password"
-            style={styles.input}
-          />
-          {passwordError ? (
-            <HelperText type="error" visible>
-              {passwordError}
-            </HelperText>
-          ) : null}
+            <View style={styles.forgotWrapper}>
+              <AuthTertiaryButton
+                label={AUTH_MESSAGES.goToForgot}
+                variant="labelMedium"
+                onPress={() => navigation.navigate('ForgotPassword')}
+                testID="login-forgot"
+              />
+            </View>
 
-          <AppButton
-            label={AUTH_MESSAGES.loginButton}
-            onPress={handleSubmit}
-            loading={submitting}
-            testID="login-submit"
-            style={styles.submitButton}
-          />
+            {sessionMessage ? (
+              <LiveRegion message={sessionMessage} politeness="assertive" visible tone="error" />
+            ) : null}
 
-          <AppButton
-            label={AUTH_MESSAGES.goToForgot}
-            mode="text"
-            onPress={() => navigation.navigate('ForgotPassword')}
-            style={styles.linkButton}
-          />
+            {formError ? (
+              <LiveRegion
+                message={formError}
+                politeness="assertive"
+                visible
+                tone="error"
+                testID="login-error"
+              />
+            ) : null}
 
-          <AppButton
-            label={AUTH_MESSAGES.goToRegister}
-            mode="outlined"
+            <AppButton
+              label={AUTH_MESSAGES.loginButton}
+              onPress={handleSubmit}
+              loading={submitting}
+              testID="login-submit"
+              style={styles.primaryPillButton}
+            />
+          </View>
+        </View>
+
+        <View style={styles.footer}>
+          <AppText variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+            {AUTH_MESSAGES.noAccountPrompt}
+          </AppText>
+          <AuthTertiaryButton
+            label={AUTH_MESSAGES.goToRegisterAction}
+            variant="labelLarge"
             onPress={() => navigation.navigate('Register')}
-            style={styles.linkButton}
+            testID="login-go-register"
           />
         </View>
       </ScrollView>
@@ -178,30 +213,43 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
+  flex: {
+    flex: 1,
+  },
   container: {
     flexGrow: 1,
-    justifyContent: 'center',
-    padding: 20,
-  },
-  card: {
     width: '100%',
-    maxWidth: 440,
+    maxWidth: 448,
     alignSelf: 'center',
+    paddingHorizontal: 24,
+    justifyContent: 'space-between',
+    gap: 32,
   },
-  title: {
-    marginBottom: 8,
+  mainContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    gap: 24,
   },
-  subtitle: {
-    marginBottom: 20,
+  authCard: {
+    width: '100%',
+    padding: 24,
+    gap: 16,
   },
-  input: {
-    marginBottom: 8,
+  forgotWrapper: {
+    alignItems: 'flex-end',
+    marginTop: -4,
   },
-  submitButton: {
-    marginTop: 12,
+  primaryPillButton: {
+    width: '100%',
+    minHeight: 48,
+    borderRadius: 9999,
+    paddingHorizontal: 24,
   },
-  linkButton: {
-    marginTop: 10,
+  footer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
 });

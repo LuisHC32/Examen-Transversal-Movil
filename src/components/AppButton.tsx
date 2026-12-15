@@ -79,11 +79,14 @@ export const AppButton: React.FC<AppButtonProps> = ({
       style={({ pressed }) => [
         styles.button,
         {
-          backgroundColor,
+          backgroundColor:
+            pressed && !isDisabled && mode === 'contained' && !danger
+              ? theme.custom?.primaryPressed ?? backgroundColor
+              : backgroundColor,
           borderColor,
           borderWidth: mode === 'outlined' ? theme.custom?.borderWidth ?? 1 : 0,
           borderRadius: theme.roundness,
-          opacity: pressed && !isDisabled ? 0.85 : 1,
+          opacity: pressed && !isDisabled ? 0.9 : 1,
         },
         focusRingStyle,
         style,

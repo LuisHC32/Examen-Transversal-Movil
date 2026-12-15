@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, ViewStyle } from 'react-native';
 import { useTheme } from 'react-native-paper';
 import { useFocusRing } from '../a11y/useFocusRing';
 import { AppTheme, MIN_TOUCH } from '../theme/theme';
@@ -11,6 +11,7 @@ export interface AccessibleChipProps {
   onPress: () => void;
   accessibilityLabel?: string;
   testID?: string;
+  style?: StyleProp<ViewStyle>;
 }
 
 export const AccessibleChip: React.FC<AccessibleChipProps> = ({
@@ -19,9 +20,13 @@ export const AccessibleChip: React.FC<AccessibleChipProps> = ({
   onPress,
   accessibilityLabel,
   testID,
+  style,
 }) => {
   const theme = useTheme<AppTheme>();
   const { focusHandlers, focusRingStyle } = useFocusRing();
+  const unselectedBorder = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
 
   return (
     <Pressable
@@ -34,19 +39,23 @@ export const AccessibleChip: React.FC<AccessibleChipProps> = ({
       style={[
         styles.chip,
         {
-          backgroundColor: selected ? theme.colors.primaryContainer : theme.colors.surface,
-          borderColor: selected ? theme.colors.primary : theme.colors.outline,
+          backgroundColor: selected ? theme.colors.secondaryContainer : theme.colors.surface,
+          borderColor: selected ? theme.colors.primary : unselectedBorder,
           borderWidth: selected ? 2 : theme.custom.borderWidth,
-          borderRadius: 20,
+          borderRadius: 9999,
         },
         focusRingStyle,
+        style,
       ]}
     >
       <AppText
         variant="labelMedium"
-        style={{
-          color: selected ? theme.colors.onPrimaryContainer : theme.colors.onSurface,
-        }}
+        style={[
+          styles.label,
+          {
+            color: selected ? theme.colors.onSecondaryContainer : theme.colors.onSurface,
+          },
+        ]}
       >
         {label}
       </AppText>
@@ -63,5 +72,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
+  },
+  label: {
+    fontWeight: '600',
   },
 });

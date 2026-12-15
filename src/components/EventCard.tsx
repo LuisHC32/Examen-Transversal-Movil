@@ -40,6 +40,9 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onPress, testID }) 
   const theme = useTheme<AppTheme>();
   const { focusHandlers, focusRingStyle } = useFocusRing();
   const a11yLabel = buildEventCardAccessibilityLabel(event);
+  const borderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
 
   return (
     <Pressable
@@ -53,72 +56,94 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onPress, testID }) 
       style={({ pressed }) => [
         styles.card,
         {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.outline,
+          backgroundColor: pressed
+            ? theme.custom.surfaceContainerLow
+            : theme.colors.surface,
+          borderColor,
           borderWidth: theme.custom.borderWidth,
-          borderRadius: theme.roundness,
-          opacity: pressed ? 0.92 : 1,
+          borderRadius: theme.custom.altoContraste ? 10 : 16,
         },
         focusRingStyle,
       ]}
     >
-      <View style={styles.topRow}>
-        <AppText
-          variant="titleMedium"
-          numberOfLines={2}
-          ellipsizeMode="tail"
-          style={[styles.title, { color: theme.colors.onSurface }]}
-        >
-          {event.titulo}
-        </AppText>
-        <MaterialCommunityIcons
-          name={event.pendingSync ? 'cloud-upload-outline' : 'cloud-check-outline'}
-          size={20}
-          color={event.pendingSync ? theme.colors.error : theme.colors.secondary}
-          accessible={false}
-          importantForAccessibility="no"
-          testID={`sync-icon-${event.id}`}
-        />
-      </View>
-
-      <View style={styles.metaRow}>
-        <MaterialCommunityIcons
-          name="clock-outline"
-          size={16}
-          color={theme.colors.onSurfaceVariant}
-          style={styles.metaIcon}
-          accessible={false}
-          importantForAccessibility="no"
-        />
-        <AppText variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-          {formatDateTimeCL(event.startsAt, event.zonaHoraria)}
-        </AppText>
-      </View>
-
-      <View style={styles.metaRow}>
-        <MaterialCommunityIcons
-          name="map-marker-outline"
-          size={16}
-          color={theme.colors.onSurfaceVariant}
-          style={styles.metaIcon}
-          accessible={false}
-          importantForAccessibility="no"
-        />
-        <AppText
-          variant="bodySmall"
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          style={[styles.locationText, { color: theme.colors.onSurfaceVariant }]}
-        >
-          {event.lugar ?? EVENT_MESSAGES.noLocation}
-        </AppText>
-      </View>
-
-      <View style={styles.footerRow}>
+      <View style={styles.badgeRow}>
         <StatusChip estado={event.estado} />
-        <AppText variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-          {EVENT_MESSAGES.categoryLabels[event.categoria]}
-        </AppText>
+
+        <View style={styles.rightBadges}>
+          <View
+            style={[
+              styles.categoryPill,
+              {
+                backgroundColor: theme.custom.surfaceContainerLow,
+                borderColor,
+                borderWidth: theme.custom.borderWidth,
+              },
+            ]}
+          >
+            <AppText
+              variant="labelMedium"
+              style={[styles.categoryLabel, { color: theme.colors.onSurfaceVariant }]}
+            >
+              {EVENT_MESSAGES.categoryLabels[event.categoria]}
+            </AppText>
+          </View>
+
+          <MaterialCommunityIcons
+            name={event.pendingSync ? 'cloud-upload-outline' : 'cloud-check-outline'}
+            size={16}
+            color={event.pendingSync ? theme.colors.error : theme.colors.secondary}
+            accessible={false}
+            importantForAccessibility="no"
+            testID={`sync-icon-${event.id}`}
+          />
+        </View>
+      </View>
+
+      <AppText
+        variant="titleMedium"
+        numberOfLines={2}
+        ellipsizeMode="tail"
+        style={[styles.title, { color: theme.colors.onSurface }]}
+      >
+        {event.titulo}
+      </AppText>
+
+      <View style={styles.metaGroup}>
+        <View style={styles.metaLine}>
+          <MaterialCommunityIcons
+            name="clock-outline"
+            size={16}
+            color={theme.colors.onSurfaceVariant}
+            style={styles.metaIcon}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <AppText
+            variant="bodySmall"
+            style={[styles.dateText, { color: theme.colors.onSurfaceVariant }]}
+          >
+            {formatDateTimeCL(event.startsAt, event.zonaHoraria)}
+          </AppText>
+        </View>
+
+        <View style={styles.metaLine}>
+          <MaterialCommunityIcons
+            name="map-marker-outline"
+            size={16}
+            color={theme.colors.onSurfaceVariant}
+            style={styles.metaIcon}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <AppText
+            variant="bodySmall"
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            style={[styles.locationText, { color: theme.colors.onSurfaceVariant }]}
+          >
+            {event.lugar ?? EVENT_MESSAGES.noLocation}
+          </AppText>
+        </View>
       </View>
     </Pressable>
   );
@@ -127,35 +152,49 @@ export const EventCard: React.FC<EventCardProps> = ({ event, onPress, testID }) 
 const styles = StyleSheet.create({
   card: {
     minHeight: MIN_TOUCH,
-    padding: 14,
-    marginBottom: 12,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
+    padding: 16,
     marginBottom: 8,
+    gap: 8,
   },
-  title: {
-    flex: 1,
-  },
-  metaRow: {
+  badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  rightBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  categoryPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 9999,
+  },
+  categoryLabel: {
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  title: {
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  metaGroup: {
+    gap: 4,
+  },
+  metaLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   metaIcon: {
     marginRight: 6,
   },
+  dateText: {
+    fontVariant: ['tabular-nums'],
+  },
   locationText: {
     flex: 1,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 8,
-    gap: 8,
   },
 });

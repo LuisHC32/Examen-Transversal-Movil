@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, View } from 'react-native';
-import { Card, Dialog, Portal, useTheme } from 'react-native-paper';
+import React, { useContext, useEffect, useState } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Dialog, Portal, useTheme } from 'react-native-paper';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
-import { AccessibleChip } from '../components/AccessibleChip';
+import { useFocusRing } from '../a11y/useFocusRing';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
 import { EmptyState } from '../components/EmptyState';
@@ -34,7 +36,7 @@ import {
 } from '../services/notifications';
 import { rescheduleLocalReminders } from '../services/reminders';
 import { fromRemoteEvent } from '../services/storage';
-import type { AppTheme } from '../theme/theme';
+import { AppTheme, MIN_TOUCH } from '../theme/theme';
 import {
   AttendanceStatus,
   AttendeeItem,
@@ -47,12 +49,26 @@ import type { AppStackParamList } from '../types/navigation';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'EventDetail'>;
 
+const REMINDER_OPTIONS = [
+  { minutes: 1440, label: '24 h', testID: 'detail-rem-1440' },
+  { minutes: 60, label: '1 h', testID: 'detail-rem-60' },
+  { minutes: 15, label: '15 min', testID: 'detail-rem-15' },
+] as const;
+
 export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const theme = useTheme<AppTheme>();
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const { user } = useAuth();
   const { preferences } = usePreferences();
-  const { events, exploreEvents, getEventById, changeStatus, deleteEvent, setAttendance } = useEvents();
+  const { events, exploreEvents, getEventById, changeStatus, deleteEvent, setAttendance } =
+    useEvents();
   const headerRef = useFocusOnMount();
+  const backFocus = useFocusRing();
+  const shareTopFocus = useFocusRing();
+  const mapBtnFocus = useFocusRing();
+  const shareBtnFocus = useFocusRing();
+  const icsBtnFocus = useFocusRing();
+  const deleteBtnFocus = useFocusRing();
 
   const cachedEvent = getEventById(route.params.eventId);
   const [fallbackEvent, setFallbackEvent] = useState<LocalEvent | null>(null);
@@ -92,16 +108,98 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, [event?.remoteId]);
 
+  const subtleBorderColor = theme.custom.altoContraste
+    ? theme.colors.outline
+    : theme.colors.outlineVariant;
+  const cardRadius = theme.custom.altoContraste ? 12 : 24;
+  const monoFont = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+
+  const topBar = (
+    <View
+      style={[
+        styles.topAppBarOuter,
+        {
+          backgroundColor: theme.colors.background,
+          borderBottomColor: subtleBorderColor,
+          borderBottomWidth: theme.custom.borderWidth,
+          paddingTop: 10 + insets.top,
+        },
+      ]}
+    >
+      <View style={styles.topAppBarInner}>
+        <View style={styles.topBarLeft}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+            accessibilityLabel="Volver a Mis eventos"
+            testID="detail-back-button"
+            {...backFocus.focusHandlers}
+            style={({ pressed }) => [
+              styles.iconButton,
+              {
+                backgroundColor: pressed ? theme.custom.surfaceContainer : 'transparent',
+              },
+              backFocus.focusRingStyle,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="arrow-left"
+              size={22}
+              color={theme.colors.onSurface}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          </Pressable>
+          <AppText
+            variant="titleLarge"
+            numberOfLines={1}
+            style={[styles.topBarTitle, { color: theme.colors.onSurface }]}
+          >
+            {EVENT_MESSAGES.detailTitle}
+          </AppText>
+        </View>
+
+        {event ? (
+          <Pressable
+            onPress={() => setShareSheetOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={A11Y_LABELS.shareEvent}
+            testID="detail-topbar-share"
+            {...shareTopFocus.focusHandlers}
+            style={({ pressed }) => [
+              styles.iconButton,
+              {
+                backgroundColor: pressed ? theme.custom.surfaceContainer : 'transparent',
+              },
+              shareTopFocus.focusRingStyle,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="share-variant-outline"
+              size={20}
+              color={theme.colors.onSurfaceVariant}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+
   if (!event) {
     return (
       <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        <EmptyState
-          icon="calendar-remove-outline"
-          title="Evento no encontrado"
-          description="Es posible que este evento haya sido eliminado o no esté disponible."
-          actionLabel="Volver"
-          onAction={() => navigation.goBack()}
-        />
+        {topBar}
+        <View style={styles.notFoundWrap}>
+          <EmptyState
+            icon="calendar-remove-outline"
+            title="Evento no encontrado"
+            description="Es posible que este evento haya sido eliminado o no esté disponible."
+            actionLabel="Volver"
+            onAction={() => navigation.goBack()}
+          />
+        </View>
       </View>
     );
   }
@@ -194,128 +292,273 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const cardSurfaceStyle = {
+    backgroundColor: theme.colors.surface,
+    borderColor: subtleBorderColor,
+    borderWidth: theme.custom.borderWidth,
+    borderRadius: cardRadius,
+  };
+
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: theme.colors.background }]}
-      contentContainerStyle={styles.content}
-    >
-      <AppText
-        ref={headerRef as never}
-        variant="headlineSmall"
-        accessibilityRole="header"
-        testID="detail-title"
-        style={[styles.title, { color: theme.colors.onBackground }]}
-      >
-        {event.titulo}
-      </AppText>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      {topBar}
 
-      <View style={styles.statusRow}>
-        <StatusChip estado={event.estado} testID="detail-status-chip" />
-        <AppText variant="labelMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-          {event.visibilidad === 'publico' ? 'Público' : 'Privado'} ·{' '}
-          {EVENT_MESSAGES.categoryLabels[event.categoria]}
-        </AppText>
-      </View>
-
-      {message ? <LiveRegion message={message} visible politeness="polite" /> : null}
-      {errorMessage ? (
-        <LiveRegion message={errorMessage} visible politeness="assertive" tone="error" />
-      ) : null}
-
-      <Card
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.outline,
-            borderWidth: theme.custom.borderWidth,
-          },
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 32 + insets.bottom },
         ]}
       >
-        <Card.Content>
-          <AppText variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
-            Inicio
-          </AppText>
-          <AppText variant="bodyLarge" style={styles.fieldValue}>
-            {formatDateTimeCL(event.startsAt, event.zonaHoraria)}
+        {message ? <LiveRegion message={message} visible politeness="polite" /> : null}
+        {errorMessage ? (
+          <LiveRegion message={errorMessage} visible politeness="assertive" tone="error" />
+        ) : null}
+
+        {/* Event Hero / Summary Card */}
+        <View style={[styles.card, cardSurfaceStyle]} accessibilityLabel="Resumen del evento">
+          <View style={styles.heroMetaRow}>
+            <StatusChip estado={event.estado} testID="detail-status-chip" />
+            <AppText
+              variant="labelMedium"
+              style={[styles.heroMetaLabel, { color: theme.colors.onSurfaceVariant }]}
+            >
+              {event.visibilidad === 'publico' ? 'Público' : 'Privado'} ·{' '}
+              {EVENT_MESSAGES.categoryLabels[event.categoria]}
+            </AppText>
+          </View>
+
+          <AppText
+            ref={headerRef as never}
+            variant="headlineSmall"
+            accessibilityRole="header"
+            testID="detail-title"
+            style={[styles.heroTitle, { color: theme.colors.onSurface }]}
+          >
+            {event.titulo}
           </AppText>
 
-          <AppText variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
-            Término
-          </AppText>
-          <AppText variant="bodyLarge" style={styles.fieldValue}>
-            {formatDateTimeCL(event.endsAt, event.zonaHoraria)}
-          </AppText>
+          <View
+            style={[
+              styles.dividerBlock,
+              {
+                borderTopColor: subtleBorderColor,
+                borderTopWidth: theme.custom.borderWidth,
+              },
+            ]}
+          >
+            <View style={styles.scheduleGrid}>
+              <View style={styles.scheduleCol}>
+                <AppText
+                  variant="labelMedium"
+                  style={[styles.fieldLabel, { color: theme.colors.onSurfaceVariant }]}
+                >
+                  Inicio
+                </AppText>
+                <AppText
+                  variant="bodyMedium"
+                  style={[styles.tabularText, { color: theme.colors.onSurface }]}
+                >
+                  {formatDateTimeCL(event.startsAt, event.zonaHoraria)}
+                </AppText>
+              </View>
 
-          <AppText variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
-            Lugar
-          </AppText>
-          <AppText variant="bodyLarge" style={styles.fieldValue}>
-            {event.lugar ?? EVENT_MESSAGES.noLocation}
-          </AppText>
-          {event.latitude !== null && event.longitude !== null ? (
-            <View style={styles.mapBlock}>
-              <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                Coordenadas: {event.latitude.toFixed(4)}, {event.longitude.toFixed(4)}
-              </AppText>
-              <AppButton
-                label={SHARE_MESSAGES.openMap}
-                icon="map-marker-radius-outline"
-                mode="outlined"
-                onPress={() => {
-                  const links = mapLinks(event.latitude!, event.longitude!, event.lugar);
-                  void Linking.openURL(links.osmUrl);
-                }}
-                testID="detail-open-map"
-                style={styles.mapBtn}
-              />
+              <View style={styles.scheduleCol}>
+                <AppText
+                  variant="labelMedium"
+                  style={[styles.fieldLabel, { color: theme.colors.onSurfaceVariant }]}
+                >
+                  Término
+                </AppText>
+                <AppText
+                  variant="bodyMedium"
+                  style={[styles.tabularText, { color: theme.colors.onSurface }]}
+                >
+                  {formatDateTimeCL(event.endsAt, event.zonaHoraria)}
+                </AppText>
+              </View>
             </View>
-          ) : null}
 
-          {event.descripcion ? (
-            <>
-              <AppText variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
-                Descripción
+            <View
+              style={[
+                styles.locationBlock,
+                {
+                  borderTopColor: subtleBorderColor,
+                  borderTopWidth: theme.custom.borderWidth,
+                },
+              ]}
+            >
+              <AppText
+                variant="labelMedium"
+                style={[styles.fieldLabel, { color: theme.colors.onSurfaceVariant }]}
+              >
+                Lugar
               </AppText>
-              <AppText variant="bodyMedium" style={styles.fieldValue}>
-                {event.descripcion}
+              <AppText variant="bodyMedium" style={{ color: theme.colors.onSurface }}>
+                {event.lugar ?? EVENT_MESSAGES.noLocation}
               </AppText>
-            </>
-          ) : null}
 
-          {event.etiquetas.length > 0 ? (
-            <>
-              <AppText variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
-                Etiquetas
-              </AppText>
-              <AppText variant="bodyMedium" style={styles.fieldValue}>
-                {event.etiquetas.map((t) => `#${t}`).join('  ')}
-              </AppText>
-            </>
-          ) : null}
+              {event.latitude !== null && event.longitude !== null ? (
+                <>
+                  <AppText
+                    variant="bodySmall"
+                    style={{ color: theme.colors.onSurfaceVariant, fontFamily: monoFont }}
+                  >
+                    Coordenadas: {event.latitude.toFixed(4)}, {event.longitude.toFixed(4)}
+                  </AppText>
+                  <View style={styles.mapActionWrap}>
+                    <Pressable
+                      onPress={() => {
+                        const links = mapLinks(event.latitude!, event.longitude!, event.lugar);
+                        void Linking.openURL(links.osmUrl);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={SHARE_MESSAGES.openMap}
+                      testID="detail-open-map"
+                      {...mapBtnFocus.focusHandlers}
+                      style={({ pressed }) => [
+                        styles.mapPillButton,
+                        {
+                          backgroundColor: pressed
+                            ? theme.custom.surfaceContainer
+                            : theme.custom.surfaceContainerLow,
+                          borderColor: subtleBorderColor,
+                          borderWidth: theme.custom.borderWidth,
+                        },
+                        mapBtnFocus.focusRingStyle,
+                      ]}
+                    >
+                      <MaterialCommunityIcons
+                        name="map-outline"
+                        size={16}
+                        color={theme.colors.primary}
+                        accessible={false}
+                        importantForAccessibility="no"
+                      />
+                      <AppText
+                        variant="labelMedium"
+                        style={[styles.mapPillText, { color: theme.colors.primary }]}
+                      >
+                        {SHARE_MESSAGES.openMap}
+                      </AppText>
+                    </Pressable>
+                  </View>
+                </>
+              ) : null}
+            </View>
+          </View>
+        </View>
 
-          <AppText variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
-            Asistentes confirmados
-          </AppText>
-          <AppText variant="bodyLarge" testID="detail-confirmed-count">
-            {event.cupo
-              ? `${event.asistentesConfirmados} de ${event.cupo}`
-              : `${event.asistentesConfirmados}`}
-          </AppText>
+        {/* Description & Tags Card */}
+        {event.descripcion || event.etiquetas.length > 0 ? (
+          <View
+            style={[styles.card, cardSurfaceStyle]}
+            accessibilityLabel="Descripción y etiquetas"
+          >
+            {event.descripcion ? (
+              <View style={styles.subBlock}>
+                <AppText
+                  variant="titleMedium"
+                  style={[styles.cardTitle, { color: theme.colors.onSurface }]}
+                >
+                  Descripción
+                </AppText>
+                <AppText variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+                  {event.descripcion}
+                </AppText>
+              </View>
+            ) : null}
 
-          <View style={styles.shareActions}>
-            <AppButton
-              label={A11Y_LABELS.shareEvent}
-              icon="share-variant"
-              mode="outlined"
+            {event.etiquetas.length > 0 ? (
+              <View style={styles.subBlock}>
+                <AppText
+                  variant="labelMedium"
+                  style={[styles.fieldLabel, { color: theme.colors.onSurfaceVariant }]}
+                >
+                  Etiquetas
+                </AppText>
+                <View style={styles.tagsWrap}>
+                  {event.etiquetas.map((tag) => (
+                    <View
+                      key={tag}
+                      style={[
+                        styles.tagPill,
+                        {
+                          backgroundColor: theme.custom.surfaceContainerLow,
+                          borderColor: subtleBorderColor,
+                          borderWidth: theme.custom.borderWidth,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="labelMedium"
+                        style={[styles.tagText, { color: theme.colors.onSurface }]}
+                      >
+                        #{tag}
+                      </AppText>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* Confirmed Attendees & Quick Actions */}
+        <View style={[styles.card, cardSurfaceStyle]} accessibilityLabel="Asistentes y acciones">
+          <View style={styles.attendeeCountHeader}>
+            <AppText
+              variant="titleMedium"
+              style={[styles.cardTitle, { color: theme.colors.onSurface }]}
+            >
+              Asistentes confirmados
+            </AppText>
+            <AppText
+              variant="titleMedium"
+              testID="detail-confirmed-count"
+              style={[styles.confirmedCount, { color: theme.colors.primary }]}
+            >
+              {event.cupo
+                ? `${event.asistentesConfirmados} de ${event.cupo}`
+                : `${event.asistentesConfirmados}`}
+            </AppText>
+          </View>
+
+          <View style={styles.quickActions}>
+            <Pressable
               onPress={() => setShareSheetOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={A11Y_LABELS.shareEvent}
               testID="detail-share-button"
-            />
+              {...shareBtnFocus.focusHandlers}
+              style={({ pressed }) => [
+                styles.secondaryPillButton,
+                {
+                  backgroundColor: pressed
+                    ? theme.custom.surfaceContainerLow
+                    : theme.colors.surface,
+                  borderColor: subtleBorderColor,
+                  borderWidth: theme.custom.borderWidth,
+                },
+                shareBtnFocus.focusRingStyle,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="share-variant-outline"
+                size={18}
+                color={theme.colors.primary}
+                accessible={false}
+                importantForAccessibility="no"
+              />
+              <AppText
+                variant="labelLarge"
+                style={[styles.secondaryPillText, { color: theme.colors.onSurface }]}
+              >
+                {A11Y_LABELS.shareEvent}
+              </AppText>
+            </Pressable>
+
             {event.remoteId ? (
-              <AppButton
-                label="Agregar a mi calendario (.ics)"
-                icon="calendar-export"
-                mode="outlined"
+              <Pressable
                 onPress={async () => {
                   setErrorMessage(null);
                   try {
@@ -329,28 +572,46 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     );
                   }
                 }}
+                accessibilityRole="button"
+                accessibilityLabel="Agregar a mi calendario (.ics)"
                 testID="detail-export-ics-button"
-              />
+                {...icsBtnFocus.focusHandlers}
+                style={({ pressed }) => [
+                  styles.secondaryPillButton,
+                  {
+                    backgroundColor: pressed
+                      ? theme.custom.surfaceContainerLow
+                      : theme.colors.surface,
+                    borderColor: subtleBorderColor,
+                    borderWidth: theme.custom.borderWidth,
+                  },
+                  icsBtnFocus.focusRingStyle,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="calendar-export"
+                  size={18}
+                  color={theme.colors.primary}
+                  accessible={false}
+                  importantForAccessibility="no"
+                />
+                <AppText
+                  variant="labelLarge"
+                  style={[styles.secondaryPillText, { color: theme.colors.onSurface }]}
+                >
+                  Agregar a mi calendario (.ics)
+                </AppText>
+              </Pressable>
             ) : null}
           </View>
-        </Card.Content>
-      </Card>
+        </View>
 
-      <Card
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.outline,
-            borderWidth: theme.custom.borderWidth,
-          },
-        ]}
-      >
-        <Card.Content>
+        {/* Tu asistencia */}
+        <View style={[styles.card, cardSurfaceStyle]} accessibilityLabel="Tu asistencia">
           <AppText
             variant="titleMedium"
             accessibilityRole="header"
-            style={styles.sectionHeader}
+            style={[styles.cardTitle, { color: theme.colors.onSurface }]}
           >
             Tu asistencia
           </AppText>
@@ -368,89 +629,104 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               }}
             />
           </View>
-        </Card.Content>
-      </Card>
+        </View>
 
-      <Card
-        style={[
-          styles.card,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.outline,
-            borderWidth: theme.custom.borderWidth,
-          },
-        ]}
-      >
-        <Card.Content>
+        {/* Recordatorios de este evento */}
+        <View
+          style={[styles.card, cardSurfaceStyle]}
+          accessibilityLabel="Recordatorios de este evento"
+        >
           <AppText
             variant="titleMedium"
             accessibilityRole="header"
-            style={styles.sectionHeader}
+            style={[styles.cardTitle, { color: theme.colors.onSurface }]}
           >
             Recordatorios de este evento
           </AppText>
           {user?.plan !== 'premium' ? (
-            <AppText
-              variant="bodySmall"
-              style={[styles.fieldValue, { color: theme.colors.onSurfaceVariant }]}
-            >
+            <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
               Plan gratuito: 1 recordatorio por evento. Múltiples antelaciones:{' '}
               {CALENDAR_MESSAGES.availableInPremium}.
             </AppText>
           ) : null}
-          <View style={styles.statusRow}>
-            <AccessibleChip
-              label="24 h"
-              selected={eventReminders.includes(1440)}
-              onPress={() => void handleToggleEventReminder(1440)}
-              testID="detail-rem-1440"
-            />
-            <AccessibleChip
-              label="1 h"
-              selected={eventReminders.includes(60)}
-              onPress={() => void handleToggleEventReminder(60)}
-              testID="detail-rem-60"
-            />
-            <AccessibleChip
-              label="15 min"
-              selected={eventReminders.includes(15)}
-              onPress={() => void handleToggleEventReminder(15)}
-              testID="detail-rem-15"
-            />
+          <View style={styles.remindersRow}>
+            {REMINDER_OPTIONS.map((opt) => {
+              const selected = eventReminders.includes(opt.minutes);
+              return (
+                <Pressable
+                  key={opt.minutes}
+                  onPress={() => {
+                    void handleToggleEventReminder(opt.minutes);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Recordatorio ${opt.label}`}
+                  accessibilityState={{ selected }}
+                  testID={opt.testID}
+                  style={({ pressed }) => [
+                    styles.reminderChip,
+                    {
+                      backgroundColor: selected
+                        ? theme.colors.secondaryContainer
+                        : pressed
+                          ? theme.custom.surfaceContainer
+                          : theme.custom.surfaceContainerLow,
+                      borderColor: selected ? theme.colors.primary : subtleBorderColor,
+                      borderWidth: selected
+                        ? theme.custom.altoContraste
+                          ? 2
+                          : 0
+                        : theme.custom.borderWidth,
+                    },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={selected ? 'bell-ring-outline' : 'bell-outline'}
+                    size={16}
+                    color={
+                      selected
+                        ? theme.colors.onSecondaryContainer
+                        : theme.colors.onSurfaceVariant
+                    }
+                    accessible={false}
+                    importantForAccessibility="no"
+                  />
+                  <AppText
+                    variant="labelMedium"
+                    style={[
+                      styles.reminderLabel,
+                      {
+                        color: selected
+                          ? theme.colors.onSecondaryContainer
+                          : theme.colors.onSurface,
+                      },
+                    ]}
+                  >
+                    {opt.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
           </View>
-        </Card.Content>
-      </Card>
+        </View>
 
-      {isOwner ? (
-        <Card
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.outline,
-              borderWidth: theme.custom.borderWidth,
-            },
-          ]}
-        >
-          <Card.Content>
+        {/* Gestión del evento (Owner) */}
+        {isOwner ? (
+          <View style={[styles.card, cardSurfaceStyle]} accessibilityLabel="Gestión del evento">
             <AppText
               variant="titleMedium"
               accessibilityRole="header"
-              style={styles.sectionHeader}
+              style={[styles.cardTitle, { color: theme.colors.onSurface }]}
             >
               Gestión del evento
             </AppText>
 
             {isFinal ? (
-              <AppText
-                variant="bodySmall"
-                style={[styles.fieldValue, { color: theme.colors.onSurfaceVariant }]}
-              >
+              <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
                 {EVENT_MESSAGES.readOnlyFinal}
               </AppText>
             ) : null}
 
-            <View style={styles.actionsColumn}>
+            <View style={styles.managementActions}>
               {!isFinal ? (
                 <AppButton
                   label={A11Y_LABELS.editEvent}
@@ -458,6 +734,7 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                   mode="outlined"
                   onPress={() => navigation.navigate('EventForm', { eventId: event.id })}
                   testID="detail-edit-button"
+                  style={styles.pillActionButton}
                 />
               ) : null}
 
@@ -468,73 +745,126 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                   icon="swap-horizontal"
                   onPress={() => setStatusDialogOpen(true)}
                   testID="detail-status-button"
+                  style={styles.pillActionButton}
                 />
               ) : null}
 
-              <AppButton
-                label={A11Y_LABELS.deleteEvent}
-                icon="trash-can-outline"
-                mode="outlined"
-                danger
+              <Pressable
                 onPress={() => setDeleteDialogOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={A11Y_LABELS.deleteEvent}
                 testID="detail-delete-button"
-              />
+                {...deleteBtnFocus.focusHandlers}
+                style={({ pressed }) => [
+                  styles.dangerTonalButton,
+                  {
+                    backgroundColor: theme.colors.errorContainer,
+                    borderColor: theme.custom.altoContraste ? theme.colors.error : 'transparent',
+                    borderWidth: theme.custom.altoContraste ? 2 : 0,
+                    opacity: pressed ? 0.88 : 1,
+                  },
+                  deleteBtnFocus.focusRingStyle,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="trash-can-outline"
+                  size={18}
+                  color={theme.colors.onErrorContainer}
+                  accessible={false}
+                  importantForAccessibility="no"
+                />
+                <AppText
+                  variant="labelLarge"
+                  style={[styles.dangerTonalText, { color: theme.colors.onErrorContainer }]}
+                >
+                  {A11Y_LABELS.deleteEvent}
+                </AppText>
+              </Pressable>
             </View>
-          </Card.Content>
-        </Card>
-      ) : null}
+          </View>
+        ) : null}
 
-      {isOwner ? (
-        <Card
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.outline,
-              borderWidth: theme.custom.borderWidth,
-            },
-          ]}
-        >
-          <Card.Content>
+        {/* Lista de asistentes (Owner) */}
+        {isOwner ? (
+          <View style={[styles.card, cardSurfaceStyle]} accessibilityLabel="Lista de asistentes">
             <AppText
               variant="titleMedium"
               accessibilityRole="header"
-              style={styles.sectionHeader}
+              style={[styles.cardTitle, { color: theme.colors.onSurface }]}
             >
               Lista de asistentes ({attendees.length})
             </AppText>
-            {attendees.length === 0 ? (
-              <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-                Aún no hay respuestas registradas para este evento.
-              </AppText>
-            ) : (
-              attendees.map((att) => (
-                <View key={att.userId} style={styles.attendeeRow}>
-                  <AppText variant="bodyMedium">{att.nombre}</AppText>
-                  <AppText variant="labelMedium" style={{ color: theme.colors.primary }}>
-                    {EVENT_MESSAGES.rsvpLabels[att.estado]}
-                  </AppText>
-                </View>
-              ))
-            )}
-          </Card.Content>
-        </Card>
-      ) : null}
 
-      <SimilarEvents
-        event={event}
-        localPool={[...events, ...exploreEvents]}
-        plan={user?.plan ?? 'free'}
-        onSelectEvent={(item) => {
-          const targetId = item.evento.localId ?? (item.evento.id ? `remote-${item.evento.id}` : null);
-          if (targetId) {
-            navigation.push('EventDetail', {
-              eventId: targetId,
-              remoteId: item.evento.id ?? undefined,
-            });
-          }
-        }}
-      />
+            {attendees.length === 0 ? (
+              <View
+                style={[
+                  styles.emptyAttendeesBox,
+                  {
+                    backgroundColor: theme.custom.surfaceContainerLow,
+                    borderRadius: theme.custom.altoContraste ? 10 : 16,
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="account-group-outline"
+                  size={20}
+                  color={theme.colors.onSurfaceVariant}
+                  accessible={false}
+                  importantForAccessibility="no"
+                />
+                <AppText
+                  variant="bodySmall"
+                  style={[styles.emptyAttendeesText, { color: theme.colors.onSurfaceVariant }]}
+                >
+                  Aún no hay respuestas registradas para este evento.
+                </AppText>
+              </View>
+            ) : (
+              <View style={styles.attendeesList}>
+                {attendees.map((att) => (
+                  <View
+                    key={att.userId}
+                    style={[
+                      styles.attendeeRow,
+                      {
+                        borderBottomColor: subtleBorderColor,
+                        borderBottomWidth: theme.custom.borderWidth,
+                      },
+                    ]}
+                  >
+                    <AppText variant="bodyMedium" style={{ color: theme.colors.onSurface }}>
+                      {att.nombre}
+                    </AppText>
+                    <AppText
+                      variant="labelMedium"
+                      style={[styles.attendeeStatus, { color: theme.colors.primary }]}
+                    >
+                      {EVENT_MESSAGES.rsvpLabels[att.estado]}
+                    </AppText>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        {/* Eventos similares */}
+        <SimilarEvents
+          event={event}
+          localPool={[...events, ...exploreEvents]}
+          plan={user?.plan ?? 'free'}
+          onSelectEvent={(item) => {
+            const targetId =
+              item.evento.localId ?? (item.evento.id ? `remote-${item.evento.id}` : null);
+            if (targetId) {
+              navigation.push('EventDetail', {
+                eventId: targetId,
+                remoteId: item.evento.id ?? undefined,
+              });
+            }
+          }}
+        />
+      </ScrollView>
 
       <ShareSheet
         visible={shareSheetOpen}
@@ -547,13 +877,14 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           <View accessibilityViewIsModal>
             <Dialog.Title>{A11Y_LABELS.changeStatus}</Dialog.Title>
             <Dialog.Content>
-              <View style={styles.actionsColumn}>
+              <View style={styles.managementActions}>
                 {allowedTransitions.map((st) => (
                   <AppButton
                     key={st}
                     label={`Cambiar a ${EVENT_MESSAGES.statusLabels[st]}`}
                     mode="outlined"
                     testID={`transition-to-${st}`}
+                    style={styles.pillActionButton}
                     onPress={() => {
                       void handleStatusChange(st);
                     }}
@@ -595,32 +926,226 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         </Dialog>
       </Portal>
-    </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 32 },
-  title: { marginBottom: 8 },
-  statusRow: {
+  container: {
+    flex: 1,
+  },
+  topAppBarOuter: {
+    width: '100%',
+    paddingBottom: 10,
+  },
+  topAppBarInner: {
+    width: '100%',
+    maxWidth: 540,
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  topBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  topBarTitle: {
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  iconButton: {
+    minWidth: MIN_TOUCH,
+    minHeight: MIN_TOUCH,
+    borderRadius: 9999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notFoundWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 24,
+    maxWidth: 540,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  content: {
+    width: '100%',
+    maxWidth: 540,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 16,
+  },
+  card: {
+    padding: 20,
+    gap: 14,
+  },
+  heroMetaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 10,
-    marginBottom: 14,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  card: { marginBottom: 14 },
-  fieldValue: { marginBottom: 10 },
-  sectionHeader: { marginBottom: 10 },
-  rsvpWrap: { marginTop: 8 },
-  mapBlock: { marginBottom: 10 },
-  mapBtn: { marginTop: 6, alignSelf: 'flex-start' },
-  shareActions: { gap: 8, marginTop: 14 },
-  actionsColumn: { gap: 10 },
+  heroMetaLabel: {
+    fontWeight: '600',
+  },
+  heroTitle: {
+    fontWeight: '600',
+    letterSpacing: -0.15,
+  },
+  dividerBlock: {
+    paddingTop: 12,
+    gap: 12,
+  },
+  scheduleGrid: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  scheduleCol: {
+    flex: 1,
+    gap: 4,
+  },
+  fieldLabel: {
+    fontWeight: '600',
+  },
+  tabularText: {
+    fontVariant: ['tabular-nums'],
+  },
+  locationBlock: {
+    paddingTop: 12,
+    gap: 4,
+  },
+  mapActionWrap: {
+    paddingTop: 6,
+    alignItems: 'flex-start',
+  },
+  mapPillButton: {
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  mapPillText: {
+    fontWeight: '600',
+  },
+  subBlock: {
+    gap: 6,
+  },
+  cardTitle: {
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
+  tagsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  tagPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  tagText: {
+    fontWeight: '600',
+  },
+  attendeeCountHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  confirmedCount: {
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  quickActions: {
+    gap: 8,
+  },
+  secondaryPillButton: {
+    width: '100%',
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  secondaryPillText: {
+    fontWeight: '600',
+  },
+  rsvpWrap: {
+    paddingTop: 4,
+  },
+  remindersRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  reminderChip: {
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  reminderLabel: {
+    fontWeight: '600',
+  },
+  managementActions: {
+    gap: 10,
+    paddingTop: 4,
+  },
+  pillActionButton: {
+    width: '100%',
+    minHeight: MIN_TOUCH,
+    borderRadius: 9999,
+  },
+  dangerTonalButton: {
+    width: '100%',
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  dangerTonalText: {
+    fontWeight: '600',
+  },
+  emptyAttendeesBox: {
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyAttendeesText: {
+    flex: 1,
+  },
+  attendeesList: {
+    gap: 4,
+  },
   attendeeRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 6,
+    paddingVertical: 10,
+  },
+  attendeeStatus: {
+    fontWeight: '600',
   },
 });
