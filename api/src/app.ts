@@ -20,6 +20,13 @@ export interface CreateAppOptions {
 export function createApp(options?: CreateAppOptions): Express {
   const app = express();
 
+  const trustProxy =
+    process.env.TRUST_PROXY === 'true' ||
+    (process.env.NODE_ENV === 'production' && process.env.TRUST_PROXY !== 'false');
+  if (trustProxy) {
+    app.set('trust proxy', 1);
+  }
+
   app.use(helmet());
   app.use(
     cors({

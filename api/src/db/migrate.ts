@@ -24,12 +24,57 @@ export async function ensureDatabaseExists(databaseUrl: string): Promise<void> {
   }
 }
 
+function resolveSchemaPath(): string {
+  const sameDir = path.join(__dirname, 'schema.sql');
+  if (fs.existsSync(sameDir)) {
+    return sameDir;
+  }
+  const srcFallback = path.resolve(__dirname, '../../src/db/schema.sql');
+  if (fs.existsSync(srcFallback)) {
+    return srcFallback;
+  }
+  throw new Error(`No se encontró schema.sql en ${sameDir} ni en ${srcFallback}`);
+}
+
+async function canConnectToDatabase(databaseUrl: string): Promise<boolean> {
+  const client = new Client({ connectionString: databaseUrl });
+  try {
+    await client.connect();
+    await client.query('SELECT 1');
+    return true;
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === '3D000') {
+      return false;
+    }
+    throw err;
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
 export async function migrate(targetPool?: Pool): Promise<void> {
   const databaseUrl =
     process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5433/eventos';
-  await ensureDatabaseExists(databaseUrl);
+  if (!targetPool) {
+    const alreadyExists = await canConnectToDatabase(databaseUrl);
+    if (!alreadyExists) {
+      await ensureDatabaseExists(databaseUrl);
+    }
+  } else {
+    try {
+      await targetPool.query('SELECT 1');
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === '3D000') {
+        await ensureDatabaseExists(databaseUrl);
+      } else {
+        throw err;
+      }
+    }
+  }
 
-  const schemaPath = path.join(__dirname, 'schema.sql');
+  const schemaPath = resolveSchemaPath();
   const sql = fs.readFileSync(schemaPath, 'utf8');
   const statements = sql
     .split(';')
@@ -48,8 +93,26 @@ export async function migrate(targetPool?: Pool): Promise<void> {
   }
 }
 
+async function migrateCliWithRetry(maxAttempts = 5): Promise<void> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await migrate();
+      return;
+    } catch (err) {
+      if (attempt >= maxAttempts) {
+        throw err;
+      }
+      const waitMs = attempt * 1500;
+      console.warn(
+        `Esperando conexión a PostgreSQL (intento ${attempt}/${maxAttempts}), reintentando en ${waitMs} ms...`
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
 if (require.main === module) {
-  migrate()
+  migrateCliWithRetry()
     .then(() => {
       console.log('Migración completada correctamente.');
       process.exit(0);
