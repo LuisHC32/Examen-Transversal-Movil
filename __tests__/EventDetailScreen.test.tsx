@@ -56,7 +56,7 @@ describe('EventDetailScreen', () => {
     setOnline(true);
   });
 
-  it('muestra solo transiciones de estado válidas para borrador y el selector RSVP', async () => {
+  it('oculta el botón redundante de cambiar estado en Gestión y muestra el selector RSVP', async () => {
     const screen = await render(
       <PreferencesProvider>
         <PaperProvider theme={normalTheme}>
@@ -80,16 +80,10 @@ describe('EventDetailScreen', () => {
 
     await waitFor(() => expect(screen.getByText('Seminario de tecnología')).toBeTruthy());
 
-    // Abrir diálogo de cambio de estado
-    await fireEvent.press(screen.getByTestId('detail-status-button'));
-
-    await waitFor(() => {
-      // Desde borrador solo se permite publicado y cancelado
-      expect(screen.getByTestId('transition-to-publicado')).toBeTruthy();
-      expect(screen.getByTestId('transition-to-cancelado')).toBeTruthy();
-      expect(screen.queryByTestId('transition-to-finalizado')).toBeNull();
-      expect(screen.queryByTestId('transition-to-en_curso')).toBeNull();
-    });
+    // El botón redundante de Gestión del evento ya no se muestra
+    expect(screen.queryByTestId('detail-status-button')).toBeNull();
+    expect(screen.getByTestId('detail-edit-button')).toBeTruthy();
+    expect(screen.getByTestId('detail-delete-button')).toBeTruthy();
 
     // Selector RSVP está presente
     expect(screen.getByTestId('rsvp-asistire')).toBeTruthy();
@@ -97,7 +91,42 @@ describe('EventDetailScreen', () => {
     expect(screen.getByTestId('rsvp-no_asistire')).toBeTruthy();
   });
 
-  it('permite alternar Estado (Borrador/Publicado) y Visibilidad (Privado/Público) desde la tarjeta superior', async () => {
+  it('muestra solo transiciones válidas para eventos en curso al abrir Cambiar estado', async () => {
+    await saveStoredEvents([{ ...EVENT_DRAFT, estado: 'en_curso' }]);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventDetailScreen
+                navigation={{ navigate: jest.fn(), goBack: jest.fn() } as never}
+                route={
+                  {
+                    key: 'EventDetail',
+                    name: 'EventDetail',
+                    params: { eventId: 'ev-10', remoteId: 10 },
+                  } as never
+                }
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('detail-quick-status')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('detail-quick-status'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('transition-to-cancelado')).toBeTruthy();
+      expect(screen.getByTestId('transition-to-finalizado')).toBeTruthy();
+      expect(screen.queryByTestId('transition-to-borrador')).toBeNull();
+      expect(screen.queryByTestId('transition-to-publicado')).toBeNull();
+    });
+  });
+
+  it('permite alternar Estado (Borrador/Publicado) y Visibilidad (Privado/Público) en el detalle', async () => {
     const screen = await render(
       <PreferencesProvider>
         <PaperProvider theme={normalTheme}>
