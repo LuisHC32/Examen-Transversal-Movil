@@ -948,17 +948,6 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 />
               ) : null}
 
-              {allowedTransitions.length > 0 ? (
-                <AppButton
-                  label={A11Y_LABELS.changeStatus}
-                  accessibilityHint={A11Y_LABELS.changeStatusHint}
-                  icon="swap-horizontal"
-                  onPress={() => setStatusDialogOpen(true)}
-                  testID="detail-status-button"
-                  style={styles.pillActionButton}
-                />
-              ) : null}
-
               <Pressable
                 onPress={() => setDeleteDialogOpen(true)}
                 accessibilityRole="button"
