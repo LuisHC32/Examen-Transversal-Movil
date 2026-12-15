@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -15,6 +15,7 @@ try {
 } catch {
   // Ignorar si la ventana no tiene opener (p. ej. encabezado COOP del proveedor)
 }
+import { AppText } from './src/components/AppText';
 import { ShortcutsHelpDialog } from './src/components/ShortcutsHelpDialog';
 import {
   A11Y_LABELS,
@@ -31,10 +32,14 @@ import { RealtimeProvider } from './src/context/RealtimeContext';
 import { isOnline } from './src/services/network';
 import {
   attachNotificationListeners,
+  emitBannerNotification,
   fetchNotificationsApi,
+  subscribeBannerNotifications,
   subscribeIncomingNotifications,
   subscribeUnreadCountChanges,
+  TopNotificationBannerItem,
 } from './src/services/notifications';
+import { MIN_TOUCH } from './src/theme/theme';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
@@ -311,7 +316,9 @@ function AuthenticatedNavigator() {
 function RootNavigator() {
   const { user, loading } = useAuth();
   const { theme, preferences } = usePreferences();
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+  const [topBanner, setTopBanner] = useState<TopNotificationBannerItem | null>(null);
 
   const shortcutHandlers = useMemo(
     () => ({
@@ -338,8 +345,43 @@ function RootNavigator() {
   useKeyboardShortcuts(shortcutHandlers, Boolean(user) && preferences.atajosTeclado);
 
   useEffect(() => {
-    if (!user) return;
-    return attachNotificationListeners({
+    if (!topBanner) return;
+    const timer = setTimeout(() => {
+      setTopBanner(null);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [topBanner]);
+
+  useEffect(() => {
+    if (!user) {
+      setTopBanner(null);
+      return;
+    }
+    const unsubBanner = subscribeBannerNotifications((item) => {
+      setTopBanner(item);
+    });
+    const unsubNative = attachNotificationListeners({
+      onReceived: (notification) => {
+        const content = notification.request?.content;
+        const data = (content?.data ?? {}) as Record<string, unknown>;
+        const rawId = data.eventId;
+        const eventId =
+          typeof rawId === 'number'
+            ? rawId
+            : typeof rawId === 'string' && /^[1-9]\d*$/.test(rawId)
+              ? Number(rawId)
+              : null;
+        const tipo =
+          data.tipo === 'cambio_estado' || data.tipo === 'prueba' ? data.tipo : 'recordatorio';
+        emitBannerNotification({
+          id: notification.request?.identifier ?? String(Date.now()),
+          titulo: content?.title ?? 'Nueva notificación',
+          cuerpo: content?.body ?? '',
+          tipo,
+          eventId,
+          dedupeKey: typeof data.dedupeKey === 'string' ? data.dedupeKey : undefined,
+        });
+      },
       onTapEvent: (eventId) => {
         if (navigationRef.isReady()) {
           navigationRef.navigate('EventDetail', {
@@ -349,6 +391,10 @@ function RootNavigator() {
         }
       },
     });
+    return () => {
+      unsubBanner();
+      unsubNative();
+    };
   }, [user]);
 
   if (loading) {
@@ -364,15 +410,101 @@ function RootNavigator() {
   }
 
   return (
-    <>
+    <View style={styles.rootContainer}>
       <NavigationContainer ref={navigationRef}>
         {user ? <AuthenticatedNavigator /> : <AuthNavigator />}
       </NavigationContainer>
+      {topBanner ? (
+        <View
+          accessibilityLiveRegion="polite"
+          testID="top-notification-banner"
+          style={[
+            styles.topBannerContainer,
+            {
+              top: insets.top + 8,
+              backgroundColor: theme.colors.inverseSurface,
+              borderRadius: theme.custom.altoContraste ? 10 : 18,
+              borderColor: theme.custom.altoContraste ? theme.colors.inversePrimary : 'transparent',
+              borderWidth: theme.custom.altoContraste ? 2 : 0,
+            },
+          ]}
+        >
+          <Pressable
+            onPress={() => {
+              const target = topBanner;
+              setTopBanner(null);
+              if (target.eventId && navigationRef.isReady()) {
+                navigationRef.navigate('EventDetail', {
+                  eventId: `remote-${target.eventId}`,
+                  remoteId: target.eventId,
+                });
+              } else if (navigationRef.isReady()) {
+                navigationRef.navigate('MainTabs', { screen: 'Notificaciones' });
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`${topBanner.titulo}. ${topBanner.cuerpo}`}
+            testID="top-notification-banner-body"
+            style={styles.topBannerContent}
+          >
+            <View
+              style={[
+                styles.topBannerIconBadge,
+                { backgroundColor: theme.colors.primary },
+              ]}
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <MaterialCommunityIcons
+                name={topBanner.tipo === 'cambio_estado' ? 'swap-horizontal' : 'bell-ring-outline'}
+                size={18}
+                color={theme.colors.onPrimary}
+                accessible={false}
+                importantForAccessibility="no"
+              />
+            </View>
+            <View style={styles.topBannerCopy}>
+              <AppText
+                variant="labelLarge"
+                numberOfLines={1}
+                style={{ color: theme.colors.inverseOnSurface, fontWeight: '700' }}
+              >
+                {topBanner.titulo}
+              </AppText>
+              {topBanner.cuerpo ? (
+                <AppText
+                  variant="bodySmall"
+                  numberOfLines={2}
+                  style={{ color: theme.colors.inverseOnSurface }}
+                >
+                  {topBanner.cuerpo}
+                </AppText>
+              ) : null}
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setTopBanner(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar notificación"
+            testID="top-notification-banner-close"
+            style={styles.topBannerCloseBtn}
+          >
+            <MaterialCommunityIcons
+              name="close"
+              size={18}
+              color={theme.colors.inverseOnSurface}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          </Pressable>
+        </View>
+      ) : null}
       <ShortcutsHelpDialog
         visible={shortcutsHelpOpen}
         onDismiss={() => setShortcutsHelpOpen(false)}
       />
-    </>
+    </View>
   );
 }
 
@@ -403,6 +535,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  rootContainer: {
+    flex: 1,
+  },
   loading: {
     flex: 1,
     alignItems: 'center',
@@ -412,6 +547,50 @@ const styles = StyleSheet.create({
     width: 52,
     height: 30,
     borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBannerContainer: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    maxWidth: 520,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 12,
+    paddingRight: 6,
+    paddingVertical: 10,
+    gap: 8,
+    zIndex: 999,
+    elevation: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+  },
+  topBannerContent: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  topBannerIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 9999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBannerCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  topBannerCloseBtn: {
+    minWidth: MIN_TOUCH,
+    minHeight: MIN_TOUCH,
+    borderRadius: 9999,
     alignItems: 'center',
     justifyContent: 'center',
   },

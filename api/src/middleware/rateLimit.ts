@@ -33,6 +33,7 @@ export function createNotificationTestRateLimiter(max = 5): RateLimitRequestHand
     limit: max,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req: Request) => req.user?.plan === 'premium',
     keyGenerator: (req: Request) => (req.user ? `user:${req.user.id}` : 'anon'),
     message: { error: 'Límite de notificaciones de prueba alcanzado. Inténtalo más tarde.' },
     validate: { xForwardedForHeader: false, default: false },

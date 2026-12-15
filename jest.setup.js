@@ -27,6 +27,19 @@ jest.mock('expo-notifications', () => ({
     HIGH: 4,
     MAX: 5,
   },
+  AndroidNotificationPriority: {
+    MIN: 'min',
+    LOW: 'low',
+    DEFAULT: 'default',
+    HIGH: 'high',
+    MAX: 'max',
+  },
+  AndroidNotificationVisibility: {
+    UNKNOWN: 0,
+    PUBLIC: 1,
+    PRIVATE: 2,
+    SECRET: 3,
+  },
   SchedulableTriggerInputTypes: {
     DATE: 'date',
     TIME_INTERVAL: 'timeInterval',
