@@ -69,6 +69,8 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const shareBtnFocus = useFocusRing();
   const icsBtnFocus = useFocusRing();
   const deleteBtnFocus = useFocusRing();
+  const quickPublishFocus = useFocusRing();
+  const quickStatusFocus = useFocusRing();
 
   const cachedEvent = getEventById(route.params.eventId);
   const [fallbackEvent, setFallbackEvent] = useState<LocalEvent | null>(null);
@@ -333,6 +335,130 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           >
             {event.titulo}
           </AppText>
+
+          {isOwner && allowedTransitions.length > 0 ? (
+            event.estado === 'borrador' ? (
+              <View
+                style={[
+                  styles.heroStatusBanner,
+                  {
+                    backgroundColor: theme.custom.surfaceContainerLow,
+                    borderRadius: theme.custom.altoContraste ? 10 : 16,
+                    borderColor: theme.custom.altoContraste ? theme.colors.outline : subtleBorderColor,
+                    borderWidth: theme.custom.borderWidth,
+                  },
+                ]}
+              >
+                <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                  Este evento está en borrador. Publícalo para habilitar recordatorios y
+                  confirmaciones.
+                </AppText>
+                <View style={styles.heroStatusActions}>
+                  <Pressable
+                    onPress={() => {
+                      void handleStatusChange('publicado');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Publicar evento"
+                    testID="detail-quick-publish"
+                    {...quickPublishFocus.focusHandlers}
+                    style={({ pressed }) => [
+                      styles.quickPublishBtn,
+                      {
+                        backgroundColor: theme.colors.primary,
+                        opacity: pressed ? 0.88 : 1,
+                      },
+                      quickPublishFocus.focusRingStyle,
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name="send-check-outline"
+                      size={18}
+                      color={theme.colors.onPrimary}
+                      accessible={false}
+                      importantForAccessibility="no"
+                    />
+                    <AppText
+                      variant="labelLarge"
+                      style={[styles.quickActionLabel, { color: theme.colors.onPrimary }]}
+                    >
+                      Publicar evento
+                    </AppText>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setStatusDialogOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={A11Y_LABELS.changeStatus}
+                    accessibilityHint={A11Y_LABELS.changeStatusHint}
+                    testID="detail-quick-status"
+                    {...quickStatusFocus.focusHandlers}
+                    style={({ pressed }) => [
+                      styles.quickStatusBtn,
+                      {
+                        backgroundColor: pressed
+                          ? theme.custom.surfaceContainer
+                          : theme.colors.surface,
+                        borderColor: subtleBorderColor,
+                        borderWidth: theme.custom.borderWidth,
+                      },
+                      quickStatusFocus.focusRingStyle,
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name="swap-horizontal"
+                      size={18}
+                      color={theme.colors.primary}
+                      accessible={false}
+                      importantForAccessibility="no"
+                    />
+                    <AppText
+                      variant="labelMedium"
+                      style={[styles.quickActionLabel, { color: theme.colors.onSurface }]}
+                    >
+                      Cambiar estado
+                    </AppText>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.quickStatusWrap}>
+                <Pressable
+                  onPress={() => setStatusDialogOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={A11Y_LABELS.changeStatus}
+                  accessibilityHint={A11Y_LABELS.changeStatusHint}
+                  testID="detail-quick-status"
+                  {...quickStatusFocus.focusHandlers}
+                  style={({ pressed }) => [
+                    styles.quickStatusBtn,
+                    {
+                      backgroundColor: pressed
+                        ? theme.custom.surfaceContainer
+                        : theme.custom.surfaceContainerLow,
+                      borderColor: subtleBorderColor,
+                      borderWidth: theme.custom.borderWidth,
+                    },
+                    quickStatusFocus.focusRingStyle,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="swap-horizontal"
+                    size={18}
+                    color={theme.colors.primary}
+                    accessible={false}
+                    importantForAccessibility="no"
+                  />
+                  <AppText
+                    variant="labelMedium"
+                    style={[styles.quickActionLabel, { color: theme.colors.primary }]}
+                  >
+                    Cambiar estado
+                  </AppText>
+                </Pressable>
+              </View>
+            )
+          ) : null}
 
           <View
             style={[
@@ -996,6 +1122,42 @@ const styles = StyleSheet.create({
   heroTitle: {
     fontWeight: '600',
     letterSpacing: -0.15,
+  },
+  heroStatusBanner: {
+    padding: 12,
+    gap: 10,
+  },
+  heroStatusActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  quickPublishBtn: {
+    flexGrow: 1,
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  quickStatusBtn: {
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  quickStatusWrap: {
+    alignItems: 'flex-start',
+  },
+  quickActionLabel: {
+    fontWeight: '600',
   },
   dividerBlock: {
     paddingTop: 12,

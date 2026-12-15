@@ -31,7 +31,9 @@ import {
   EVENT_CATEGORIES,
   EventCategory,
   EventFormInput,
+  EventStatus,
   EventVisibility,
+  getAllowedTransitions,
 } from '../types/Event';
 import type { AppStackParamList } from '../types/navigation';
 
@@ -69,7 +71,7 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const theme = useTheme<AppTheme>();
   const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const { preferences } = usePreferences();
-  const { getEventById, createEvent, updateEvent } = useEvents();
+  const { getEventById, createEvent, updateEvent, changeStatus } = useEvents();
   const headerRef = useFocusOnMount();
   const backFocus = useFocusRing();
   const searchGeoFocus = useFocusRing();
@@ -100,6 +102,12 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const [visibilidad, setVisibilidad] = useState<EventVisibility>(
     existing?.visibilidad ?? 'privado'
   );
+  const [selectedStatus, setSelectedStatus] = useState<EventStatus>(
+    existing?.estado ?? 'borrador'
+  );
+  const statusOptions: EventStatus[] = existing
+    ? [existing.estado, ...getAllowedTransitions(existing.estado)]
+    : ['borrador', 'publicado'];
   const [cupoText, setCupoText] = useState(existing?.cupo ? String(existing.cupo) : '');
   const [focusedField, setFocusedField] = useState<FormFieldKey>(null);
 
@@ -272,8 +280,14 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
     try {
       if (isEditing && existing) {
         await updateEvent(existing.id, input);
+        if (selectedStatus !== existing.estado) {
+          await changeStatus(existing.id, selectedStatus);
+        }
       } else {
-        await createEvent(input);
+        const created = await createEvent(input);
+        if (selectedStatus !== 'borrador') {
+          await changeStatus(created.id, selectedStatus);
+        }
       }
       navigation.goBack();
     } catch (err) {
@@ -1028,9 +1042,9 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
           ) : null}
         </View>
 
-        {/* Card 4: Visibilidad y cupo */}
+        {/* Card 4: Estado, visibilidad y cupo */}
         <View
-          accessibilityLabel="Visibilidad y cupo"
+          accessibilityLabel="Estado, visibilidad y cupo"
           style={[
             styles.card,
             {
@@ -1041,6 +1055,126 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
             },
           ]}
         >
+          {/* Estado del evento */}
+          <View style={styles.fieldGroup}>
+            <AppText
+              variant="labelMedium"
+              style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
+            >
+              Estado del evento
+            </AppText>
+            {!isEditing ? (
+              <>
+                <View
+                  style={[
+                    styles.segmentedTrack,
+                    {
+                      backgroundColor: theme.custom.surfaceContainerLow,
+                      borderColor: subtleBorderColor,
+                      borderWidth: theme.custom.borderWidth,
+                    },
+                  ]}
+                >
+                  {(['borrador', 'publicado'] as const).map((st) => {
+                    const selected = selectedStatus === st;
+                    const label = EVENT_MESSAGES.statusLabels[st];
+                    return (
+                      <Pressable
+                        key={st}
+                        onPress={() => setSelectedStatus(st)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Estado ${label}`}
+                        accessibilityState={{ selected }}
+                        testID={`form-status-${st}`}
+                        style={({ pressed }) => [
+                          styles.segmentOption,
+                          {
+                            backgroundColor: selected
+                              ? theme.colors.primary
+                              : pressed
+                                ? theme.custom.surfaceContainer
+                                : 'transparent',
+                          },
+                        ]}
+                      >
+                        <AppText
+                          variant="labelMedium"
+                          style={[
+                            styles.chipLabel,
+                            {
+                              color: selected
+                                ? theme.colors.onPrimary
+                                : theme.colors.onSurfaceVariant,
+                            },
+                          ]}
+                        >
+                          {label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                  {selectedStatus === 'publicado'
+                    ? 'Se creará y publicará de inmediato para activar recordatorios y confirmaciones.'
+                    : 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'}
+                </AppText>
+              </>
+            ) : statusOptions.length > 1 ? (
+              <View style={styles.categoryWrap}>
+                {statusOptions.map((st) => {
+                  const selected = selectedStatus === st;
+                  const label = EVENT_MESSAGES.statusLabels[st];
+                  return (
+                    <Pressable
+                      key={st}
+                      onPress={() => setSelectedStatus(st)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Estado ${label}`}
+                      accessibilityState={{ selected }}
+                      testID={`form-status-${st}`}
+                      style={({ pressed }) => [
+                        styles.categoryChip,
+                        {
+                          backgroundColor: selected
+                            ? theme.colors.primary
+                            : pressed
+                              ? theme.custom.surfaceContainer
+                              : theme.custom.surfaceContainerLow,
+                          borderColor: selected ? theme.colors.primary : subtleBorderColor,
+                          borderWidth: selected
+                            ? theme.custom.altoContraste
+                              ? 2
+                              : 0
+                            : theme.custom.borderWidth,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="labelMedium"
+                        style={[
+                          styles.chipLabel,
+                          {
+                            color: selected
+                              ? theme.colors.onPrimary
+                              : theme.colors.onSurface,
+                          },
+                        ]}
+                      >
+                        {label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : (
+              <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                Estado actual: {EVENT_MESSAGES.statusLabels[selectedStatus]}.{' '}
+                {EVENT_MESSAGES.readOnlyFinal}
+              </AppText>
+            )}
+          </View>
+
           {/* Segmented Visibilidad */}
           <View style={styles.fieldGroup}>
             <AppText
@@ -1174,7 +1308,13 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {/* Submit CTA */}
         <AppButton
-          label={isEditing ? 'Guardar cambios' : EVENT_MESSAGES.createButton}
+          label={
+            isEditing
+              ? 'Guardar cambios'
+              : selectedStatus === 'publicado'
+                ? 'Crear y publicar'
+                : EVENT_MESSAGES.createButton
+          }
           onPress={() => {
             void handleSubmit();
           }}
