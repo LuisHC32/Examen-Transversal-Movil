@@ -358,4 +358,83 @@ describe('Gestión de eventos (/events)', () => {
     expect(changedEvent).toBeDefined();
     expect(changedEvent?.estado).toBe('suspendido');
   });
+
+  it('incluye un evento público cancelado en /events/changes y en ambito=asistire para un asistente registrado, ocultándolo a terceros', async () => {
+    const owner = await registerAndToken('Organizador Cancel', 'org-cancel-ch@ejemplo.cl');
+    const attendee = await registerAndToken('Asistente Cancel', 'att-cancel-ch@ejemplo.cl');
+    const stranger = await registerAndToken('Ajeno Cancel', 'stranger-cancel@ejemplo.cl');
+    const { startsAt, endsAt } = futureDates();
+
+    const created = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        titulo: 'Seminario cancelable',
+        visibilidad: 'publico',
+        startsAt,
+        endsAt,
+      });
+    const eventId = created.body.event.id as number;
+
+    await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'publicado' });
+
+    const rsvp = await request(app)
+      .put(`/events/${eventId}/attendance`)
+      .set('Authorization', `Bearer ${attendee.token}`)
+      .send({ estado: 'asistire' });
+    expect(rsvp.status).toBe(200);
+
+    const beforeCancel = new Date(Date.now() - 1000).toISOString();
+
+    const cancelled = await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'cancelado' });
+    expect(cancelled.status).toBe(200);
+
+    // El asistente recibe el evento con estado 'cancelado' en GET /events/changes
+    const changes = await request(app)
+      .get(`/events/changes?since=${encodeURIComponent(beforeCancel)}`)
+      .set('Authorization', `Bearer ${attendee.token}`);
+    expect(changes.status).toBe(200);
+    const changedEvent = (
+      changes.body.eventos as Array<{ id: number; estado: string }>
+    ).find((ev) => ev.id === eventId);
+    expect(changedEvent).toBeDefined();
+    expect(changedEvent?.estado).toBe('cancelado');
+
+    // También sigue visible en ambito=asistire y en su detalle para el asistente
+    const attendingList = await request(app)
+      .get('/events?ambito=asistire')
+      .set('Authorization', `Bearer ${attendee.token}`);
+    expect(attendingList.status).toBe(200);
+    expect(
+      (attendingList.body.items as Array<{ id: number; estado: string }>).find(
+        (ev) => ev.id === eventId
+      )?.estado
+    ).toBe('cancelado');
+
+    const attendeeDetail = await request(app)
+      .get(`/events/${eventId}`)
+      .set('Authorization', `Bearer ${attendee.token}`);
+    expect(attendeeDetail.status).toBe(200);
+    expect(attendeeDetail.body.event.estado).toBe('cancelado');
+
+    // Un tercero sin asistencia no lo ve en detalle ni en /events/changes
+    const strangerDetail = await request(app)
+      .get(`/events/${eventId}`)
+      .set('Authorization', `Bearer ${stranger.token}`);
+    expect(strangerDetail.status).toBe(404);
+
+    const strangerChanges = await request(app)
+      .get(`/events/changes?since=${encodeURIComponent(beforeCancel)}`)
+      .set('Authorization', `Bearer ${stranger.token}`);
+    expect(strangerChanges.status).toBe(200);
+    expect(
+      (strangerChanges.body.eventos as Array<{ id: number }>).some((ev) => ev.id === eventId)
+    ).toBe(false);
+  });
 });
