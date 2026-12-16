@@ -8,7 +8,8 @@ export type RealtimeEventType =
   | 'event.deleted'
   | 'event.status_changed'
   | 'attendance.updated'
-  | 'notification.created';
+  | 'notification.created'
+  | 'explore.updated';
 
 export interface ClientConnection {
   socket: WebSocket;
@@ -106,6 +107,14 @@ class RealtimeHub {
     }
   }
 
+  broadcastExcept(excludedUserIds: ReadonlySet<number>, type: RealtimeEventType, data: unknown): void {
+    for (const userId of this.connections.keys()) {
+      if (!excludedUserIds.has(userId)) {
+        this.publishToUser(userId, type, data);
+      }
+    }
+  }
+
   startHeartbeat(intervalMs = 30000): void {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval(() => {
@@ -157,7 +166,7 @@ class RealtimeHub {
 export const realtimeHub = new RealtimeHub();
 
 export async function publishEventChange(
-  tipo: Exclude<RealtimeEventType, 'notification.created'>,
+  tipo: Exclude<RealtimeEventType, 'notification.created' | 'explore.updated'>,
   evento: EventRecord,
   actorId: number,
   extra?: Record<string, unknown>
@@ -188,4 +197,19 @@ export async function publishEventChange(
     actorId,
     ...(extra ?? {}),
   });
+
+  const affectsExplore =
+    (evento.visibilidad === 'publico' &&
+      (evento.estado === 'publicado' ||
+        evento.estado === 'en_curso' ||
+        tipo === 'event.deleted' ||
+        (tipo === 'event.status_changed' &&
+          (extra?.previousStatus === 'publicado' || extra?.previousStatus === 'en_curso')))) ||
+    (tipo === 'event.updated' && extra?.previousVisibility === 'publico');
+
+  if (affectsExplore) {
+    realtimeHub.broadcastExcept(recipients, 'explore.updated', {
+      eventId: evento.id,
+    });
+  }
 }
