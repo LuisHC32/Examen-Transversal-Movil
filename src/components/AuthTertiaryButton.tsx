@@ -9,6 +9,7 @@ export interface AuthTertiaryButtonProps {
   label: string;
   onPress: () => void;
   variant?: 'labelMedium' | 'labelLarge';
+  accessibilityRole?: 'button' | 'link';
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -18,6 +19,7 @@ export const AuthTertiaryButton: React.FC<AuthTertiaryButtonProps> = ({
   label,
   onPress,
   variant = 'labelLarge',
+  accessibilityRole = 'button',
   accessibilityLabel,
   style,
   testID,
@@ -28,7 +30,7 @@ export const AuthTertiaryButton: React.FC<AuthTertiaryButtonProps> = ({
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
       testID={testID}
       {...focusHandlers}
@@ -60,8 +62,8 @@ export const AuthTertiaryButton: React.FC<AuthTertiaryButtonProps> = ({
 
 const styles = StyleSheet.create({
   tertiaryButton: {
-    minWidth: MIN_TOUCH,
-    minHeight: MIN_TOUCH,
+    minWidth: Math.max(MIN_TOUCH, 48),
+    minHeight: Math.max(MIN_TOUCH, 48),
     paddingHorizontal: 10,
     borderRadius: 9999,
     alignItems: 'center',

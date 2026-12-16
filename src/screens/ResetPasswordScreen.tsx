@@ -1,4 +1,4 @@
-import React, { useContext, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -32,6 +32,9 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
   const passwordInputRef = useRef<AuthTextInputRef | null>(null);
 
   const [email, setEmail] = useState(route.params?.email ?? '');
+  const [infoMessage, setInfoMessage] = useState<string | null>(
+    route.params?.infoMessage ?? null
+  );
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -41,9 +44,19 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (route.params?.email !== undefined) {
+      setEmail(route.params.email);
+    }
+    if (route.params?.infoMessage !== undefined) {
+      setInfoMessage(route.params.infoMessage);
+    }
+  }, [route.params?.email, route.params?.infoMessage]);
+
   const handleSubmit = async () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+    setInfoMessage(null);
     let valid = true;
 
     if (!email.trim() || !email.includes('@')) {
@@ -97,7 +110,10 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { paddingBottom: 32 + insets.bottom },
+          {
+            paddingTop: 32 + insets.top,
+            paddingBottom: 32 + insets.bottom,
+          },
         ]}
         keyboardShouldPersistTaps="handled"
       >
@@ -128,6 +144,16 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
               },
             ]}
           >
+            {infoMessage ? (
+              <LiveRegion
+                message={infoMessage}
+                politeness="polite"
+                visible
+                tone="info"
+                testID="reset-info"
+              />
+            ) : null}
+
             <AuthTextField
               label={AUTH_MESSAGES.emailLabel}
               icon="email-outline"
@@ -201,15 +227,16 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
               style={styles.primaryPillButton}
             />
           </View>
+        </View>
 
-          <View style={styles.footer}>
-            <AuthTertiaryButton
-              label={AUTH_MESSAGES.goToLogin}
-              variant="labelLarge"
-              onPress={() => navigation.navigate('Login')}
-              testID="reset-go-login"
-            />
-          </View>
+        <View style={styles.footer}>
+          <AuthTertiaryButton
+            label={AUTH_MESSAGES.backToLogin}
+            variant="labelLarge"
+            accessibilityRole="link"
+            onPress={() => navigation.navigate('Login')}
+            testID="reset-go-login"
+          />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -224,10 +251,12 @@ const styles = StyleSheet.create({
     maxWidth: 448,
     alignSelf: 'center',
     paddingHorizontal: 24,
-    paddingTop: 24,
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 32,
   },
   mainContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     gap: 24,
   },
   authCard: {
@@ -242,6 +271,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   footer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
 });
