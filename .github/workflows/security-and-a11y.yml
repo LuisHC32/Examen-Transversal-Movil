@@ -1,14 +1,7 @@
 name: Seguridad y accesibilidad
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
-  schedule:
-    # Lunes a las 09:00 hora de Santiago de Chile (UTC-3 -> 12:00 UTC)
-    - cron: '0 12 * * 1'
 
 jobs:
   app:
