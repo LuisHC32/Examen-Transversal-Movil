@@ -7,7 +7,9 @@ import { formatDateTimeCL } from './dates';
 export function canSharePublicLink(event: LocalEvent): boolean {
   return (
     event.visibilidad === 'publico' &&
-    (event.estado === 'publicado' || event.estado === 'en_curso') &&
+    (event.estado === 'publicado' ||
+      event.estado === 'en_curso' ||
+      event.estado === 'suspendido') &&
     typeof event.remoteId === 'number' &&
     event.remoteId > 0
   );

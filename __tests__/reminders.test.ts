@@ -57,6 +57,7 @@ describe('Recordatorios locales (reminders.ts)', () => {
     const now = new Date('2026-12-19T10:00:00.000Z');
     const events: LocalEvent[] = [
       makeEvent({ id: 'ok', remoteId: 10, estado: 'publicado' }),
+      makeEvent({ id: 'susp', remoteId: 14, estado: 'suspendido' }),
       makeEvent({ id: 'cancel', remoteId: 11, estado: 'cancelado' }),
       makeEvent({ id: 'final', remoteId: 12, estado: 'finalizado' }),
       makeEvent({
@@ -129,7 +130,7 @@ describe('Recordatorios locales (reminders.ts)', () => {
     });
     expect(quiet.scheduled).toBe(0);
 
-    // Plan free con 3 preferencias programa solo 1
+    // Plan free con 3 preferencias programa solo la más cercana (15 min)
     const freeRes = await rescheduleLocalReminders({
       events: [makeEvent()],
       preferences: {
@@ -141,6 +142,7 @@ describe('Recordatorios locales (reminders.ts)', () => {
       now,
     });
     expect(freeRes.scheduled).toBe(1);
+    expect(freeRes.keys[0]).toContain(':15:');
 
     // Plan premium programa más de 4 recordatorios sin tope
     const premUnlimited = await rescheduleLocalReminders({

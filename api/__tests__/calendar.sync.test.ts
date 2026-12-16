@@ -111,6 +111,33 @@ describe('Sincronización con calendarios externos (calendar.sync.test.ts)', () 
     );
     expect(sbRow.rows[0].titulo).toBe('Evento actualizado');
 
+    // Publicar y suspender NO debe borrar el evento externo ni el enlace
+    await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ estado: 'publicado' });
+    await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ estado: 'suspendido' });
+
+    const syncSuspended = await request(app)
+      .post('/calendars/google/sync')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({});
+    expect(syncSuspended.status).toBe(200);
+
+    const linksWhileSuspended = await pool.query(
+      `SELECT id FROM calendar_links WHERE user_id = $1 AND event_id = $2`,
+      [user.userId, eventId]
+    );
+    expect(linksWhileSuspended.rowCount).toBe(1);
+    const sbWhileSuspended = await pool.query(
+      `SELECT id FROM sandbox_calendar_events WHERE external_id = $1`,
+      [extId]
+    );
+    expect(sbWhileSuspended.rowCount).toBe(1);
+
     // Cancelar evento y sincronizar elimina la copia externa y su enlace
     await request(app)
       .post(`/events/${eventId}/status`)

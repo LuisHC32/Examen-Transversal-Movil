@@ -177,6 +177,7 @@ export async function publishEventChange(
     evento.visibilidad === 'publico' &&
     (evento.estado === 'publicado' ||
       evento.estado === 'en_curso' ||
+      evento.estado === 'suspendido' ||
       evento.estado === 'finalizado' ||
       evento.estado === 'cancelado' ||
       tipo === 'event.deleted');
@@ -202,9 +203,12 @@ export async function publishEventChange(
     (evento.visibilidad === 'publico' &&
       (evento.estado === 'publicado' ||
         evento.estado === 'en_curso' ||
+        evento.estado === 'suspendido' ||
         tipo === 'event.deleted' ||
         (tipo === 'event.status_changed' &&
-          (extra?.previousStatus === 'publicado' || extra?.previousStatus === 'en_curso')))) ||
+          (extra?.previousStatus === 'publicado' ||
+            extra?.previousStatus === 'en_curso' ||
+            extra?.previousStatus === 'suspendido')))) ||
     (tipo === 'event.updated' && extra?.previousVisibility === 'publico');
 
   if (affectsExplore) {

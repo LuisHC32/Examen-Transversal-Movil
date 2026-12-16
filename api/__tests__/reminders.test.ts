@@ -2,7 +2,11 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { pool } from '../src/db/pool';
 import { SimulatedPushClient } from '../src/services/push';
-import { runReminderTick } from '../src/services/reminderScheduler';
+import {
+  buildReminderDedupeKey,
+  formatReminderRemainingText,
+  runReminderTick,
+} from '../src/services/reminderScheduler';
 import { closeTestPool, ensureTestDatabase, resetDatabase } from './helpers/db';
 
 const app = createApp({ authRateLimitMax: 100 });
@@ -90,11 +94,12 @@ describe('Planificador de recordatorios (reminderScheduler.ts)', () => {
       .set('Authorization', `Bearer ${owner.token}`)
       .send({ minutos: [1440, 60, 15] });
 
-    // Attendee (free): guarda 60 min (y aunque tuviera más en preferencias solo aplica el primero)
-    await request(app)
+    // Attendee (free): guarda 1 antelación (60 min)
+    const prefRes = await request(app)
       .patch('/users/me/preferences')
       .set('Authorization', `Bearer ${attendee.token}`)
-      .send({ recordatoriosMin: [60, 15] });
+      .send({ recordatoriosMin: [60] });
+    expect(prefRes.status).toBe(200);
     await request(app)
       .put(`/events/${eventId}/attendance`)
       .set('Authorization', `Bearer ${attendee.token}`)
@@ -136,8 +141,9 @@ describe('Planificador de recordatorios (reminderScheduler.ts)', () => {
       now: new Date(newStart.getTime() - 15 * 60 * 1000),
       push,
     });
-    // Se generan las 3 del dueño + 1 del asistente para la nueva fecha
-    expect(rMoved.creadas).toBe(4);
+    // Al estar vencidas las 3 del dueño a la vez, se envía solo la más cercana (15 min) + 1 del asistente
+    expect(rMoved.creadas).toBe(2);
+    expect(rMoved.enviadas).toBe(2);
   });
 
   it('respeta horas de silencio (cruzando medianoche) pasando de diferida a enviada al salir del silencio, canal apagado y push_activado=false', async () => {
@@ -294,5 +300,195 @@ describe('Planificador de recordatorios (reminderScheduler.ts)', () => {
     const tick = await runReminderTick({ now: new Date('2026-12-20T11:30:00.000Z'), push });
     expect(tick.creadas).toBe(0);
     expect(tick.enviadas).toBe(0);
+
+    // Evento suspendido tampoco genera recordatorios
+    const suspEv = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${u1.token}`)
+      .send({
+        titulo: 'Evento suspendido',
+        startsAt: '2026-12-20T12:00:00.000Z',
+        endsAt: '2026-12-20T13:00:00.000Z',
+      });
+    await request(app)
+      .post(`/events/${suspEv.body.event.id}/status`)
+      .set('Authorization', `Bearer ${u1.token}`)
+      .send({ estado: 'publicado' });
+    await request(app)
+      .post(`/events/${suspEv.body.event.id}/status`)
+      .set('Authorization', `Bearer ${u1.token}`)
+      .send({ estado: 'suspendido' });
+
+    const tickSusp = await runReminderTick({ now: new Date('2026-12-20T11:30:00.000Z'), push });
+    expect(tickSusp.creadas).toBe(0);
+    expect(tickSusp.enviadas).toBe(0);
+  });
+
+  it('arma el texto del recordatorio con el tiempo real restante en la zona horaria del usuario y omite antelaciones atrasadas redundantes', async () => {
+    // 1. Verificación directa de formatos según tiempo real restante
+    expect(
+      formatReminderRemainingText(
+        '2026-12-20T18:00:00.000Z',
+        new Date('2026-12-20T17:10:00.000Z'),
+        'America/Santiago'
+      )
+    ).toBe('en 50 minutos');
+    expect(
+      formatReminderRemainingText(
+        '2026-12-20T18:00:00.000Z',
+        new Date('2026-12-20T17:00:00.000Z'),
+        'America/Santiago'
+      )
+    ).toBe('en 1 hora');
+    expect(
+      formatReminderRemainingText(
+        '2026-12-20T18:00:00.000Z',
+        new Date('2026-12-20T16:00:00.000Z'),
+        'America/Santiago'
+      )
+    ).toBe('en 2 horas');
+    // 2026-12-20T18:00:00Z = 15:00 en America/Santiago (UTC-3 en diciembre)
+    expect(
+      formatReminderRemainingText(
+        '2026-12-20T18:00:00.000Z',
+        new Date('2026-12-19T18:00:00.000Z'),
+        'America/Santiago'
+      )
+    ).toBe('mañana a las 15:00');
+    expect(
+      formatReminderRemainingText(
+        '2026-12-22T18:00:00.000Z',
+        new Date('2026-12-19T18:00:00.000Z'),
+        'America/Santiago'
+      )
+    ).toBe('el 22-12 a las 15:00');
+
+    // 2. Recordatorio de 24h que se dispara tarde (cuando faltan 50 min) debe decir "en 50 minutos"
+    const push = new SimulatedPushClient();
+    const owner = await registerUser('Atrasado', 'atrasado@ejemplo.cl', {
+      premium: true,
+      pushToken: 'ExponentPushToken[atrasado-1]',
+    });
+
+    await request(app)
+      .patch('/users/me/preferences')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ zonaHoraria: 'America/Santiago', recordatoriosMin: [1440] });
+
+    const ev1Start = new Date('2026-12-20T18:00:00.000Z');
+    const ev1 = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        titulo: 'Charla vespertina',
+        startsAt: ev1Start.toISOString(),
+        endsAt: '2026-12-20T20:00:00.000Z',
+      });
+    const ev1Id = ev1.body.event.id as number;
+    await request(app)
+      .post(`/events/${ev1Id}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'publicado' });
+
+    const tickLate = await runReminderTick({
+      now: new Date(ev1Start.getTime() - 50 * 60 * 1000),
+      push,
+    });
+    expect(tickLate.creadas).toBe(1);
+    expect(tickLate.enviadas).toBe(1);
+    expect(push.getRecordedMessages()[0].body).toBe('Tu evento comienza en 50 minutos.');
+
+    // 3. Si varias antelaciones están vencidas a la vez ([1440, 60, 15] faltando 10 min),
+    //    solo se envía la más cercana (15) y 1440/60 quedan marcadas como omitidas con su dedupe_key exacto
+    const ev2Start = new Date('2026-12-21T18:00:00.000Z');
+    const ev2 = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        titulo: 'Evento multi vencido',
+        startsAt: ev2Start.toISOString(),
+        endsAt: '2026-12-21T20:00:00.000Z',
+      });
+    const ev2Id = ev2.body.event.id as number;
+    await request(app)
+      .post(`/events/${ev2Id}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'publicado' });
+    await request(app)
+      .put(`/events/${ev2Id}/reminders`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ minutos: [1440, 60, 15] });
+
+    const sentBefore = push.getRecordedMessages().length;
+    const tickMulti = await runReminderTick({
+      now: new Date(ev2Start.getTime() - 10 * 60 * 1000),
+      push,
+    });
+    expect(tickMulti.creadas).toBe(1);
+    expect(tickMulti.enviadas).toBe(1);
+    const recorded = push.getRecordedMessages();
+    expect(recorded.length).toBe(sentBefore + 1);
+    expect(recorded[recorded.length - 1].body).toBe('Tu evento comienza en 10 minutos.');
+
+    const rows = await pool.query<{ dedupe_key: string; push_estado: string }>(
+      `SELECT dedupe_key, push_estado FROM notifications WHERE event_id = $1 AND user_id = $2`,
+      [ev2Id, owner.userId]
+    );
+    const byKey = new Map(rows.rows.map((r) => [r.dedupe_key, r.push_estado]));
+    expect(byKey.get(buildReminderDedupeKey(ev2Id, 15, ev2Start))).toBe('enviada');
+    expect(byKey.get(buildReminderDedupeKey(ev2Id, 60, ev2Start))).toBe('omitida');
+    expect(byKey.get(buildReminderDedupeKey(ev2Id, 1440, ev2Start))).toBe('omitida');
+
+    // En un tick siguiente no vuelve a enviar nada
+    const tickNext = await runReminderTick({
+      now: new Date(ev2Start.getTime() - 5 * 60 * 1000),
+      push,
+    });
+    expect(tickNext.creadas).toBe(0);
+    expect(tickNext.enviadas).toBe(0);
+  });
+
+  it('si un usuario free tiene varias antelaciones heredadas en BD, aplica la más cercana', async () => {
+    const push = new SimulatedPushClient();
+    const freeUser = await registerUser('Heredado', 'heredado@ejemplo.cl', {
+      premium: false,
+      pushToken: 'ExponentPushToken[free-legacy]',
+    });
+
+    // Simular preferencias heredadas en BD sin migrar aún
+    await pool.query(
+      `UPDATE user_preferences SET recordatorios_min = $1 WHERE user_id = $2`,
+      [[1440, 60, 15], freeUser.userId]
+    );
+
+    const start = new Date('2026-12-22T18:00:00.000Z');
+    const ev = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${freeUser.token}`)
+      .send({
+        titulo: 'Evento free heredado',
+        startsAt: start.toISOString(),
+        endsAt: '2026-12-22T20:00:00.000Z',
+      });
+    const evId = ev.body.event.id as number;
+    await request(app)
+      .post(`/events/${evId}/status`)
+      .set('Authorization', `Bearer ${freeUser.token}`)
+      .send({ estado: 'publicado' });
+
+    // A 1 hora antes NO debe dispararse porque su antelación efectiva es la más cercana (15 min)
+    const tick1h = await runReminderTick({
+      now: new Date(start.getTime() - 60 * 60 * 1000),
+      push,
+    });
+    expect(tick1h.creadas).toBe(0);
+
+    // A 15 min antes SÍ se dispara
+    const tick15m = await runReminderTick({
+      now: new Date(start.getTime() - 15 * 60 * 1000),
+      push,
+    });
+    expect(tick15m.creadas).toBe(1);
+    expect(tick15m.enviadas).toBe(1);
   });
 });

@@ -164,7 +164,7 @@ export async function rescheduleLocalReminders(opts: {
           : [60];
 
     const effective =
-      opts.plan === 'premium' ? rawAntelaciones : rawAntelaciones.slice(0, 1);
+      opts.plan === 'premium' ? rawAntelaciones : [Math.min(...rawAntelaciones)];
 
     for (const minutos of effective) {
       const triggerMs = startMs - minutos * 60 * 1000;

@@ -147,4 +147,64 @@ describe('Confirmación de asistencia (RSVP)', () => {
       .send({ estado: 'asistire' });
     expect(cancelledAttempt.status).toBe(409);
   });
+
+  it('mantiene visible un evento público suspendido pero rechaza nuevas confirmaciones con 409 y permite quitar RSVP', async () => {
+    const owner = await registerUser('Organizador', 'org-susp@ejemplo.cl');
+    const guest1 = await registerUser('Asistente Previo', 'g1-susp@ejemplo.cl');
+    const guest2 = await registerUser('Nuevo Invitado', 'g2-susp@ejemplo.cl');
+    const { startsAt, endsAt } = futureDates();
+
+    const evRes = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ titulo: 'Evento suspendible', visibilidad: 'publico', startsAt, endsAt });
+    const eventId = evRes.body.event.id as number;
+
+    await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'publicado' });
+
+    // guest1 confirma antes de suspender
+    const confirm = await request(app)
+      .put(`/events/${eventId}/attendance`)
+      .set('Authorization', `Bearer ${guest1.token}`)
+      .send({ estado: 'asistire' });
+    expect(confirm.status).toBe(200);
+
+    // Suspender evento
+    const susp = await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'suspendido' });
+    expect(susp.status).toBe(200);
+
+    // Sigue visible para asistentes y en Explorar
+    const detail = await request(app)
+      .get(`/events/${eventId}`)
+      .set('Authorization', `Bearer ${guest2.token}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.event.estado).toBe('suspendido');
+
+    const explore = await request(app)
+      .get('/events?ambito=explorar')
+      .set('Authorization', `Bearer ${guest2.token}`);
+    expect(explore.status).toBe(200);
+    expect(explore.body.items.some((e: { id: number }) => e.id === eventId)).toBe(true);
+
+    // No acepta nuevas confirmaciones (409, no 404)
+    const blockedNew = await request(app)
+      .put(`/events/${eventId}/attendance`)
+      .set('Authorization', `Bearer ${guest2.token}`)
+      .send({ estado: 'asistire' });
+    expect(blockedNew.status).toBe(409);
+    expect(blockedNew.body.codigo).toBe('ESTADO_NO_PERMITE_RSVP');
+    expect(blockedNew.body.error).toMatch(/suspendido/i);
+
+    // El asistente previo puede quitar su RSVP
+    const delRsvp = await request(app)
+      .delete(`/events/${eventId}/attendance`)
+      .set('Authorization', `Bearer ${guest1.token}`);
+    expect(delRsvp.status).toBe(204);
+  });
 });

@@ -41,13 +41,14 @@ export function createPublicRouter(): Router {
         starts_at: Date;
         ends_at: Date;
         zona_horaria: string;
+        estado: string;
       }>(
-        `SELECT id, titulo, descripcion, lugar, starts_at, ends_at, zona_horaria
+        `SELECT id, titulo, descripcion, lugar, starts_at, ends_at, zona_horaria, estado
          FROM events
          WHERE id = $1
            AND deleted_at IS NULL
            AND visibilidad = 'publico'
-           AND estado IN ('publicado', 'en_curso')`,
+           AND estado IN ('publicado', 'en_curso', 'suspendido')`,
         [id]
       );
 
@@ -68,6 +69,10 @@ export function createPublicRouter(): Router {
       const safeStart = escapeHtml(formatChileDate(ev.starts_at, ev.zona_horaria));
       const safeEnd = escapeHtml(formatChileDate(ev.ends_at, ev.zona_horaria));
       const canonicalUrl = escapeHtml(`${getPublicBaseUrl()}/public/eventos/${ev.id}`);
+      const isSuspended = ev.estado === 'suspendido';
+      const suspendedBadge = isSuspended
+        ? '<p><span role="status" class="badge-suspendido">Suspendido</span></p>'
+        : '';
 
       const html = `<!doctype html>
 <html lang="es">
@@ -79,9 +84,22 @@ export function createPublicRouter(): Router {
   <meta property="og:title" content="${safeTitle}">
   <meta property="og:description" content="${safeDesc}">
   <meta property="og:url" content="${canonicalUrl}">
+  <style>
+    .badge-suspendido {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      background: #FFF0C2;
+      color: #5C3B00;
+      border: 1px solid #9A6300;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+  </style>
 </head>
 <body>
   <main>
+    ${suspendedBadge}
     <h1>${safeTitle}</h1>
     <p><strong>Inicio:</strong> ${safeStart}</p>
     <p><strong>Término:</strong> ${safeEnd}</p>

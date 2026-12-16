@@ -64,7 +64,7 @@ export const ProfileScreen: React.FC = () => {
   const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const navigation = useNavigation<BottomTabNavigationProp<MainTabsParamList>>();
   const { user, logout, setUser } = useAuth();
-  const { preferences, updatePreferences } = usePreferences();
+  const { preferences, updatePreferences, reloadPreferences } = usePreferences();
   let pendingCount = 0;
   let online = isOnline();
   try {
@@ -154,6 +154,7 @@ export const ProfileScreen: React.FC = () => {
       const updated = await updateUserPlanDemo(nextPlan);
       await setUser(updated);
       await loadProfile();
+      await reloadPreferences();
       showStatus(
         nextPlan === 'premium'
           ? 'Plan premium activado en modo demostración.'
@@ -173,23 +174,40 @@ export const ProfileScreen: React.FC = () => {
 
   const currentPlan = profile?.plan ?? user?.plan ?? 'free';
   const isPremium = currentPlan === 'premium';
+  const activeLeadTimes = isPremium
+    ? preferences.recordatoriosMin
+    : preferences.recordatoriosMin.length > 0
+      ? [Math.min(...preferences.recordatoriosMin)]
+      : [60];
 
   const handleToggleLeadTime = async (minutes: number) => {
     setErrorMessage(null);
-    const current = preferences.recordatoriosMin;
-    if (current.includes(minutes)) {
-      if (current.length === 1) return;
-      await updatePreferences({ recordatoriosMin: current.filter((m) => m !== minutes) });
+    try {
+      if (!isPremium) {
+        if (activeLeadTimes.length === 1 && activeLeadTimes[0] === minutes) {
+          return;
+        }
+        await updatePreferences({ recordatoriosMin: [minutes] });
+        showStatus(PROFILE_MESSAGES.preferencesSaved);
+        return;
+      }
+
+      const current = preferences.recordatoriosMin;
+      if (current.includes(minutes)) {
+        if (current.length === 1) return;
+        await updatePreferences({ recordatoriosMin: current.filter((m) => m !== minutes) });
+        showStatus(PROFILE_MESSAGES.preferencesSaved);
+        return;
+      }
+      await updatePreferences({ recordatoriosMin: [...current, minutes] });
       showStatus(PROFILE_MESSAGES.preferencesSaved);
-      return;
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiError
+          ? err.message
+          : 'No se pudo actualizar la antelación de recordatorios.'
+      );
     }
-    if (!isPremium) {
-      await updatePreferences({ recordatoriosMin: [minutes] });
-      showStatus(PROFILE_MESSAGES.preferencesSaved);
-      return;
-    }
-    await updatePreferences({ recordatoriosMin: [...current, minutes] });
-    showStatus(PROFILE_MESSAGES.preferencesSaved);
   };
 
   const handleAddCustomLeadTime = async () => {
@@ -671,12 +689,12 @@ export const ProfileScreen: React.FC = () => {
 
             <View style={styles.chipsWrap}>
               {LEAD_TIME_OPTIONS.map((opt) => {
-                const selected = preferences.recordatoriosMin.includes(opt.minutes);
+                const selected = activeLeadTimes.includes(opt.minutes);
                 return (
                   <Pressable
                     key={opt.minutes}
                     onPress={() => void handleToggleLeadTime(opt.minutes)}
-                    accessibilityRole="button"
+                    accessibilityRole={isPremium ? 'button' : 'radio'}
                     accessibilityLabel={opt.label}
                     accessibilityState={{ selected }}
                     testID={opt.testID}
@@ -713,7 +731,7 @@ export const ProfileScreen: React.FC = () => {
                   </Pressable>
                 );
               })}
-              {preferences.recordatoriosMin
+              {activeLeadTimes
                 .filter((m) => !PRESET_LEAD_MINUTES.has(m))
                 .map((minutes) => {
                   const label = formatCustomLeadLabel(minutes);
@@ -721,8 +739,12 @@ export const ProfileScreen: React.FC = () => {
                     <Pressable
                       key={`custom-${minutes}`}
                       onPress={() => void handleToggleLeadTime(minutes)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Quitar antelación de ${label}`}
+                      accessibilityRole={isPremium ? 'button' : 'radio'}
+                      accessibilityLabel={
+                        isPremium
+                          ? `Quitar antelación de ${label}`
+                          : `Antelación seleccionada de ${label}`
+                      }
                       accessibilityState={{ selected: true }}
                       testID={`pref-lead-custom-${minutes}`}
                       style={({ pressed }) => [

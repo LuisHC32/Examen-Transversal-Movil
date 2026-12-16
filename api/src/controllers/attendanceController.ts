@@ -37,7 +37,10 @@ export async function putAttendanceHandler(
     }
     if (result.status === 'not_allowed_status') {
       res.status(409).json({
-        error: 'Solo se puede confirmar asistencia en eventos publicados o en curso.',
+        error:
+          result.eventStatus === 'suspendido'
+            ? 'Este evento está suspendido y no acepta confirmaciones de asistencia.'
+            : 'Solo se puede confirmar asistencia en eventos publicados o en curso.',
         codigo: 'ESTADO_NO_PERMITE_RSVP',
       });
       return;

@@ -237,4 +237,45 @@ describe('ExploreScreen', () => {
     expect(screen.queryByText('Evento borrador propio')).toBeNull();
     expect(screen.queryByText('Evento privado propio')).toBeNull();
   });
+
+  it('muestra eventos públicos suspendidos con insignia Suspendido y RSVP deshabilitado', async () => {
+    await saveExploreCache([
+      {
+        ...PUBLIC_EVENTS[0],
+        id: 'pub-susp',
+        remoteId: 40,
+        ownerId: 2,
+        titulo: 'Feria temporalmente pausada',
+        estado: 'suspendido',
+        visibilidad: 'publico',
+      },
+    ]);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <NavigationContainer>
+                <Stack.Navigator>
+                  <Stack.Screen name="Explorar" component={ExploreScreen} />
+                </Stack.Navigator>
+              </NavigationContainer>
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Feria temporalmente pausada')).toBeTruthy();
+      expect(screen.getByText('Suspendido')).toBeTruthy();
+    });
+    expect(
+      screen.getByText('Este evento está suspendido y no acepta confirmaciones de asistencia.')
+    ).toBeTruthy();
+    expect(
+      screen.getByTestId('explore-rsvp-pub-susp-asistire').props.accessibilityState?.disabled
+    ).toBe(true);
+  });
 });

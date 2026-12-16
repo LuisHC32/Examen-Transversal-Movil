@@ -24,6 +24,7 @@ import {
 } from '../services/notificationDispatcher';
 import { publishEventChange } from '../services/realtime/hub';
 import { getEventRecommendations } from '../services/recommendations';
+import { getEffectiveLeadTimes } from '../services/reminderLeadTimes';
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -683,7 +684,7 @@ export async function changeStatusHandler(
     }
     if (result.status === 'invalid_transition') {
       res.status(409).json({
-        error: `No se puede pasar de «${result.from}» a «${result.to}»`,
+        error: result.reason ?? `No se puede pasar de «${result.from}» a «${result.to}»`,
         codigo: 'TRANSICION_INVALIDA',
       });
       return;
@@ -760,7 +761,7 @@ export async function exportEventIcsHandler(
     ]);
     const remindersMap = new Map<number, number[]>();
     const rawMin = custom ?? prefs.recordatoriosMin;
-    remindersMap.set(ev.id, req.user!.plan === 'premium' ? rawMin : rawMin.slice(0, 1));
+    remindersMap.set(ev.id, getEffectiveLeadTimes(rawMin, req.user!.plan));
 
     const ics = generateIcs([ev], remindersMap);
     res

@@ -1,5 +1,8 @@
 import { GeoResultItem, getGeoCache, setGeoCache } from '../../repository/geoCacheRepository';
 
+export const DEFAULT_NOMINATIM_USER_AGENT =
+  'EventosHernandezLuis/1.0 (+https://github.com/LuisHC32/Examen-Transversal-Movil)';
+
 export interface GeoResponse {
   resultados: GeoResultItem[];
   fuente: 'nominatim' | 'cache' | 'no_disponible';
@@ -10,6 +13,7 @@ export interface NominatimDependencies {
   sleep?: (ms: number) => Promise<void>;
   baseUrl?: string;
   userAgent?: string;
+  email?: string;
   minIntervalMs?: number;
   timeoutMs?: number;
 }
@@ -42,6 +46,8 @@ export function setNominatimDepsForTest(deps: NominatimDependencies | null): voi
 }
 
 function getDeps(): Required<NominatimDependencies> {
+  const configuredUa = (testDeps?.userAgent ?? process.env.NOMINATIM_USER_AGENT ?? '').trim();
+  const configuredEmail = (testDeps?.email ?? process.env.NOMINATIM_EMAIL ?? '').trim();
   return {
     fetchFn: testDeps?.fetchFn ?? fetch,
     sleep: testDeps?.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
@@ -49,13 +55,35 @@ function getDeps(): Required<NominatimDependencies> {
       /\/+$/,
       ''
     ),
-    userAgent:
-      testDeps?.userAgent ??
-      process.env.NOMINATIM_USER_AGENT ??
-      'EventosHernandezLuis/1.0 (contacto@example.com)',
+    userAgent: configuredUa || DEFAULT_NOMINATIM_USER_AGENT,
+    email: configuredEmail,
     minIntervalMs: testDeps?.minIntervalMs ?? 1000,
     timeoutMs: testDeps?.timeoutMs ?? 5000,
   };
+}
+
+async function logAndThrowNominatimHttpError(
+  endpoint: 'search' | 'reverse',
+  res: Response
+): Promise<never> {
+  let bodySnippet = '';
+  if (typeof res.text === 'function') {
+    try {
+      bodySnippet = (await res.text()).replace(/\s+/g, ' ').trim().slice(0, 300);
+    } catch {
+      bodySnippet = '';
+    }
+  }
+  if (res.status === 403 || res.status === 429) {
+    const motivo =
+      bodySnippet ||
+      res.statusText ||
+      (res.status === 403
+        ? 'Acceso denegado por política de uso de Nominatim (verifica NOMINATIM_USER_AGENT y NOMINATIM_EMAIL).'
+        : 'Límite de peticiones de Nominatim excedido.');
+    console.warn(`[Nominatim] HTTP ${res.status} en /${endpoint}: ${motivo}`);
+  }
+  throw new Error(`Nominatim ${endpoint} ${res.status}`);
 }
 
 function normalizeQueryKey(prefix: string, raw: string): string {
@@ -77,6 +105,9 @@ export async function searchLocations(query: string): Promise<GeoResponse> {
     limit: '5',
     'accept-language': 'es',
   });
+  if (deps.email) {
+    params.set('email', deps.email);
+  }
 
   try {
     const resultados = await scheduleRateLimited(
@@ -94,7 +125,7 @@ export async function searchLocations(query: string): Promise<GeoResponse> {
           });
 
           if (!res.ok) {
-            throw new Error(`Nominatim status ${res.status}`);
+            await logAndThrowNominatimHttpError('search', res);
           }
 
           const raw = (await res.json()) as Array<{
@@ -153,6 +184,9 @@ export async function reverseLocation(lat: number, lon: number): Promise<GeoResp
     addressdetails: '1',
     'accept-language': 'es',
   });
+  if (deps.email) {
+    params.set('email', deps.email);
+  }
 
   try {
     const resultados = await scheduleRateLimited(
@@ -169,7 +203,7 @@ export async function reverseLocation(lat: number, lon: number): Promise<GeoResp
             signal: controller.signal,
           });
           if (!res.ok) {
-            throw new Error(`Nominatim reverse ${res.status}`);
+            await logAndThrowNominatimHttpError('reverse', res);
           }
           const item = (await res.json()) as {
             display_name?: string;

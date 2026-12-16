@@ -1,7 +1,9 @@
 import { pool } from '../db/pool';
 import { listInterestedAttendeeIds } from '../repository/attendanceRepository';
 import {
+  findExistingDedupeKeys,
   getEventRemindersForUser,
+  insertNotificationIfNew,
   listPendingDeliveries,
   updateNotificationPushStatus,
 } from '../repository/notificationsRepository';
@@ -13,17 +15,81 @@ import {
   isInQuietHours,
 } from './notificationDispatcher';
 import type { PushClient } from './push';
+import { getEffectiveLeadTimes } from './reminderLeadTimes';
 
-function formatLeadTime(minutes: number): string {
-  if (minutes >= 1440 && minutes % 1440 === 0) {
-    const days = minutes / 1440;
-    return days === 1 ? '24 horas' : `${days} días`;
+interface LocalDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
+
+function getLocalDateParts(date: Date, timeZone: string): LocalDateParts {
+  let tz = timeZone || 'America/Santiago';
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz });
+  } catch {
+    tz = 'America/Santiago';
   }
-  if (minutes >= 60 && minutes % 60 === 0) {
-    const hours = minutes / 60;
-    return hours === 1 ? '1 hora' : `${hours} horas`;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour') % 24,
+    minute: get('minute'),
+  };
+}
+
+export function formatReminderRemainingText(
+  startsAt: Date | string,
+  now: Date,
+  timeZone = 'America/Santiago'
+): string {
+  const startDate = typeof startsAt === 'string' ? new Date(startsAt) : startsAt;
+  const remainingMs = Math.max(0, startDate.getTime() - now.getTime());
+  const remainingMin = Math.max(1, Math.round(remainingMs / 60000));
+
+  if (remainingMin < 60) {
+    return remainingMin === 1 ? 'en 1 minuto' : `en ${remainingMin} minutos`;
   }
-  return `${minutes} minutos`;
+
+  const nowParts = getLocalDateParts(now, timeZone);
+  const startParts = getLocalDateParts(startDate, timeZone);
+  const nowDayUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
+  const startDayUtc = Date.UTC(startParts.year, startParts.month - 1, startParts.day);
+  const diffDays = Math.round((startDayUtc - nowDayUtc) / (24 * 60 * 60 * 1000));
+
+  if (diffDays <= 0 || remainingMin < 6 * 60) {
+    const hours = Math.max(1, Math.round(remainingMin / 60));
+    return hours === 1 ? 'en 1 hora' : `en ${hours} horas`;
+  }
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hhmm = `${pad(startParts.hour)}:${pad(startParts.minute)}`;
+  if (diffDays === 1) {
+    return `mañana a las ${hhmm}`;
+  }
+
+  return `el ${pad(startParts.day)}-${pad(startParts.month)} a las ${hhmm}`;
+}
+
+export function buildReminderBody(
+  startsAt: Date | string,
+  now: Date,
+  timeZone = 'America/Santiago'
+): string {
+  return `Tu evento comienza ${formatReminderRemainingText(startsAt, now, timeZone)}.`;
 }
 
 export function buildReminderDedupeKey(
@@ -45,7 +111,7 @@ export async function runReminderTick(opts?: {
   let creadas = 0;
   let enviadas = 0;
 
-  // 1. Eventos publicados o en curso que todavía no comienzan
+  // 1. Eventos publicados o en curso que todavía no comienzan (excluye borrador, suspendido, cancelado y finalizado)
   const upcoming = await pool.query<{
     id: number;
     owner_id: number;
@@ -75,6 +141,8 @@ export async function runReminderTick(opts?: {
         getEventRemindersForUser(ev.id, userId),
       ]);
 
+      if (!prefs.canalRecordatorios) continue;
+
       const rawAntelaciones =
         customReminders && customReminders.length > 0
           ? customReminders
@@ -82,28 +150,59 @@ export async function runReminderTick(opts?: {
             ? prefs.recordatoriosMin
             : [60];
 
-      const effective =
-        user.plan === 'premium' ? rawAntelaciones : rawAntelaciones.slice(0, 1);
+      const effective = getEffectiveLeadTimes(rawAntelaciones, user.plan);
 
-      for (const minutos of effective) {
+      // Antelaciones dentro de la ventana de gracia: starts_at - minutos <= now < starts_at
+      const dueMinutes = effective.filter((minutos) => {
         const triggerMs = startsAtMs - minutos * 60 * 1000;
-        // Ventana de gracia: starts_at - minutos <= now < starts_at
-        if (triggerMs <= nowMs && nowMs < startsAtMs) {
-          const dedupeKey = buildReminderDedupeKey(ev.id, minutos, ev.starts_at);
-          const result = await dispatchNotification({
-            userId,
-            eventId: ev.id,
-            tipo: 'recordatorio',
-            titulo: `Recordatorio: ${ev.titulo}`,
-            cuerpo: `Tu evento comienza en ${formatLeadTime(minutos)}.`,
-            dedupeKey,
-            now,
-            push: opts?.push,
-          });
-          if (result.created) creadas += 1;
-          if (result.sent) enviadas += 1;
-        }
+        return triggerMs <= nowMs && nowMs < startsAtMs;
+      });
+      if (dueMinutes.length === 0) continue;
+
+      const dueEntries = dueMinutes
+        .map((minutos) => ({
+          minutos,
+          dedupeKey: buildReminderDedupeKey(ev.id, minutos, ev.starts_at),
+        }))
+        .sort((a, b) => a.minutos - b.minutos);
+
+      const existingKeys = await findExistingDedupeKeys(
+        userId,
+        dueEntries.map((d) => d.dedupeKey)
+      );
+      const pendingDue = dueEntries.filter((d) => !existingKeys.has(d.dedupeKey));
+      if (pendingDue.length === 0) continue;
+
+      const [closest, ...superseded] = pendingDue;
+      const titulo = `Recordatorio: ${ev.titulo}`;
+      const cuerpo = buildReminderBody(ev.starts_at, now, prefs.zonaHoraria);
+
+      // Si hay varias antelaciones vencidas a la vez, marcar las menos cercanas como omitidas para no enviarlas después
+      for (const skipped of superseded) {
+        await insertNotificationIfNew({
+          userId,
+          eventId: ev.id,
+          tipo: 'recordatorio',
+          titulo,
+          cuerpo,
+          dedupeKey: skipped.dedupeKey,
+          pushEstado: 'omitida',
+          leida: true,
+        });
       }
+
+      const result = await dispatchNotification({
+        userId,
+        eventId: ev.id,
+        tipo: 'recordatorio',
+        titulo,
+        cuerpo,
+        dedupeKey: closest.dedupeKey,
+        now,
+        push: opts?.push,
+      });
+      if (result.created) creadas += 1;
+      if (result.sent) enviadas += 1;
     }
   }
 
@@ -120,6 +219,8 @@ export async function runReminderTick(opts?: {
         if (
           !ev ||
           ev.deleted_at !== null ||
+          ev.estado === 'borrador' ||
+          ev.estado === 'suspendido' ||
           ev.estado === 'cancelado' ||
           ev.estado === 'finalizado' ||
           ev.starts_at.getTime() <= nowMs

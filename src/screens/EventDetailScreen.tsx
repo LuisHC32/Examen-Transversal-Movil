@@ -43,6 +43,7 @@ import {
   EventStatus,
   EventVisibility,
   getAllowedTransitions,
+  getTimeTransitionBlockReason,
   isFinalEventStatus,
   LocalEvent,
 } from '../types/Event';
@@ -226,6 +227,11 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       event.asistentesConfirmados > 0
     ) {
       setErrorMessage('No se puede volver a borrador porque ya hay asistentes confirmados.');
+      return;
+    }
+    const timeBlockReason = getTimeTransitionBlockReason(nextStatus, event.startsAt);
+    if (timeBlockReason) {
+      setErrorMessage(timeBlockReason);
       return;
     }
     setErrorMessage(null);
@@ -609,14 +615,38 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     : 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'}
                 </AppText>
               </View>
-            ) : allowedTransitions.length > 0 ? (
+            ) : event.estado === 'suspendido' ? (
+              <View style={styles.controlGroup}>
+                <AppText
+                  variant="labelMedium"
+                  style={[styles.fieldLabel, { color: theme.colors.onSurface }]}
+                >
+                  Estado del evento
+                </AppText>
+                <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                  Este evento está suspendido. Sigue visible para los asistentes, pero no acepta
+                  nuevas confirmaciones ni envía recordatorios.
+                </AppText>
+                <AppButton
+                  label={A11Y_LABELS.resumeEvent}
+                  icon="play-circle-outline"
+                  onPress={() => {
+                    void handleStatusChange('publicado');
+                  }}
+                  testID="detail-resume-button"
+                  style={styles.pillActionButton}
+                />
+              </View>
+            ) : null}
+
+            {allowedTransitions.length > 0 ? (
               <View style={styles.quickStatusWrap}>
                 <Pressable
                   onPress={() => setStatusDialogOpen(true)}
                   accessibilityRole="button"
                   accessibilityLabel={A11Y_LABELS.changeStatus}
                   accessibilityHint={A11Y_LABELS.changeStatusHint}
-                  testID="detail-quick-status"
+                  testID="detail-status-button"
                   {...quickStatusFocus.focusHandlers}
                   style={({ pressed }) => [
                     styles.quickStatusBtn,
@@ -641,7 +671,7 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     variant="labelMedium"
                     style={[styles.quickActionLabel, { color: theme.colors.primary }]}
                   >
-                    Cambiar estado
+                    {A11Y_LABELS.changeStatus}
                   </AppText>
                 </Pressable>
               </View>
@@ -827,7 +857,9 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </AppText>
           {!canRsvp ? (
             <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-              La confirmación de asistencia solo está disponible en eventos publicados o en curso.
+              {event.estado === 'suspendido'
+                ? EVENT_MESSAGES.suspendedRsvpNotice
+                : 'La confirmación de asistencia solo está disponible en eventos publicados o en curso.'}
             </AppText>
           ) : null}
           <View style={styles.rsvpWrap}>
@@ -861,14 +893,20 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ) : null}
           <View style={styles.remindersRow}>
             {REMINDER_OPTIONS.map((opt) => {
-              const selected = eventReminders.includes(opt.minutes);
+              const activeReminders =
+                user?.plan === 'premium'
+                  ? eventReminders
+                  : eventReminders.length > 0
+                    ? [Math.min(...eventReminders)]
+                    : [60];
+              const selected = activeReminders.includes(opt.minutes);
               return (
                 <Pressable
                   key={opt.minutes}
                   onPress={() => {
                     void handleToggleEventReminder(opt.minutes);
                   }}
-                  accessibilityRole="button"
+                  accessibilityRole={user?.plan === 'premium' ? 'button' : 'radio'}
                   accessibilityLabel={`Recordatorio ${opt.label}`}
                   accessibilityState={{ selected }}
                   testID={opt.testID}
@@ -1077,18 +1115,39 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             <Dialog.Title>{A11Y_LABELS.changeStatus}</Dialog.Title>
             <Dialog.Content>
               <View style={styles.managementActions}>
-                {allowedTransitions.map((st) => (
-                  <AppButton
-                    key={st}
-                    label={`Cambiar a ${EVENT_MESSAGES.statusLabels[st]}`}
-                    mode="outlined"
-                    testID={`transition-to-${st}`}
-                    style={styles.pillActionButton}
-                    onPress={() => {
-                      void handleStatusChange(st);
-                    }}
-                  />
-                ))}
+                {allowedTransitions.map((st) => {
+                  const timeReason = getTimeTransitionBlockReason(st, event.startsAt);
+                  const attendeesReason =
+                    event.estado === 'publicado' &&
+                    st === 'borrador' &&
+                    event.asistentesConfirmados > 0
+                      ? 'No se puede volver a borrador porque ya hay asistentes confirmados.'
+                      : null;
+                  const blockReason = timeReason ?? attendeesReason;
+                  return (
+                    <View key={st} style={styles.transitionOptionWrap}>
+                      <AppButton
+                        label={`Cambiar a ${EVENT_MESSAGES.statusLabels[st]}`}
+                        mode="outlined"
+                        disabled={Boolean(blockReason)}
+                        testID={`transition-to-${st}`}
+                        style={styles.pillActionButton}
+                        onPress={() => {
+                          void handleStatusChange(st);
+                        }}
+                      />
+                      {blockReason ? (
+                        <AppText
+                          variant="bodySmall"
+                          testID={`transition-reason-${st}`}
+                          style={{ color: theme.colors.onSurfaceVariant }}
+                        >
+                          {blockReason}
+                        </AppText>
+                      ) : null}
+                    </View>
+                  );
+                })}
               </View>
             </Dialog.Content>
             <Dialog.Actions>
@@ -1344,6 +1403,9 @@ const styles = StyleSheet.create({
   managementActions: {
     gap: 10,
     paddingTop: 4,
+  },
+  transitionOptionWrap: {
+    gap: 4,
   },
   pillActionButton: {
     width: '100%',

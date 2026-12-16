@@ -56,7 +56,7 @@ describe('EventDetailScreen', () => {
     setOnline(true);
   });
 
-  it('oculta el botón redundante de cambiar estado en Gestión y muestra el selector RSVP', async () => {
+  it('muestra el botón Cambiar estado, Editar, Eliminar y el selector RSVP', async () => {
     const screen = await render(
       <PreferencesProvider>
         <PaperProvider theme={normalTheme}>
@@ -80,8 +80,7 @@ describe('EventDetailScreen', () => {
 
     await waitFor(() => expect(screen.getByText('Seminario de tecnología')).toBeTruthy());
 
-    // El botón redundante de Gestión del evento ya no se muestra
-    expect(screen.queryByTestId('detail-status-button')).toBeNull();
+    expect(screen.getByTestId('detail-status-button')).toBeTruthy();
     expect(screen.getByTestId('detail-edit-button')).toBeTruthy();
     expect(screen.getByTestId('detail-delete-button')).toBeTruthy();
 
@@ -91,8 +90,12 @@ describe('EventDetailScreen', () => {
     expect(screen.getByTestId('rsvp-no_asistire')).toBeTruthy();
   });
 
-  it('muestra solo transiciones válidas para eventos en curso al abrir Cambiar estado', async () => {
-    await saveStoredEvents([{ ...EVENT_DRAFT, estado: 'en_curso' }]);
+  it('en evento publicado futuro muestra todas las transiciones permitidas y deshabilita con motivo las bloqueadas por horario', async () => {
+    const farStart = new Date(Date.now() + 5 * 3600 * 1000).toISOString();
+    const farEnd = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
+    await saveStoredEvents([
+      { ...EVENT_DRAFT, estado: 'publicado', startsAt: farStart, endsAt: farEnd },
+    ]);
 
     const screen = await render(
       <PreferencesProvider>
@@ -115,14 +118,119 @@ describe('EventDetailScreen', () => {
       </PreferencesProvider>
     );
 
-    await waitFor(() => expect(screen.getByTestId('detail-quick-status')).toBeTruthy());
-    await fireEvent.press(screen.getByTestId('detail-quick-status'));
+    await waitFor(() => expect(screen.getByTestId('detail-status-button')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('detail-status-button'));
 
     await waitFor(() => {
+      expect(screen.getByTestId('transition-to-borrador')).toBeTruthy();
+      expect(screen.getByTestId('transition-to-suspendido')).toBeTruthy();
+      expect(screen.getByTestId('transition-to-en_curso')).toBeTruthy();
+      expect(screen.getByTestId('transition-to-cancelado')).toBeTruthy();
+      expect(screen.getByTestId('transition-to-finalizado')).toBeTruthy();
+    });
+
+    // en_curso y finalizado están deshabilitados por la regla de tiempo y muestran el motivo
+    expect(screen.getByTestId('transition-to-en_curso').props.accessibilityState?.disabled).toBe(
+      true
+    );
+    expect(screen.getByTestId('transition-reason-en_curso')).toBeTruthy();
+    expect(screen.getByTestId('transition-to-finalizado').props.accessibilityState?.disabled).toBe(
+      true
+    );
+    expect(screen.getByTestId('transition-reason-finalizado')).toBeTruthy();
+    expect(
+      screen.getByTestId('transition-to-suspendido').props.accessibilityState?.disabled
+    ).toBeFalsy();
+  });
+
+  it('muestra solo transiciones válidas para eventos en curso al abrir Cambiar estado', async () => {
+    const pastStart = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const futureEnd = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+    await saveStoredEvents([
+      { ...EVENT_DRAFT, estado: 'en_curso', startsAt: pastStart, endsAt: futureEnd },
+    ]);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventDetailScreen
+                navigation={{ navigate: jest.fn(), goBack: jest.fn() } as never}
+                route={
+                  {
+                    key: 'EventDetail',
+                    name: 'EventDetail',
+                    params: { eventId: 'ev-10', remoteId: 10 },
+                  } as never
+                }
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('detail-status-button')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('detail-status-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('transition-to-suspendido')).toBeTruthy();
       expect(screen.getByTestId('transition-to-cancelado')).toBeTruthy();
       expect(screen.getByTestId('transition-to-finalizado')).toBeTruthy();
       expect(screen.queryByTestId('transition-to-borrador')).toBeNull();
       expect(screen.queryByTestId('transition-to-publicado')).toBeNull();
+    });
+  });
+
+  it('en un evento suspendido muestra Reanudar, bloquea RSVP y permite reanudar a Publicado', async () => {
+    const farStart = new Date(Date.now() + 5 * 3600 * 1000).toISOString();
+    const farEnd = new Date(Date.now() + 7 * 3600 * 1000).toISOString();
+    await saveStoredEvents([
+      { ...EVENT_DRAFT, estado: 'suspendido', startsAt: farStart, endsAt: farEnd },
+    ]);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventDetailScreen
+                navigation={{ navigate: jest.fn(), goBack: jest.fn() } as never}
+                route={
+                  {
+                    key: 'EventDetail',
+                    name: 'EventDetail',
+                    params: { eventId: 'ev-10', remoteId: 10 },
+                  } as never
+                }
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId('detail-resume-button')).toBeTruthy());
+    expect(
+      screen.getByText('Este evento está suspendido y no acepta confirmaciones de asistencia.')
+    ).toBeTruthy();
+    expect(screen.getByTestId('rsvp-asistire').props.accessibilityState?.disabled).toBe(true);
+
+    // Abrir Cambiar estado muestra publicado, en_curso (deshabilitado) y cancelado, nunca borrador ni finalizado
+    await fireEvent.press(screen.getByTestId('detail-status-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('transition-to-publicado')).toBeTruthy();
+      expect(screen.getByTestId('transition-to-en_curso')).toBeTruthy();
+      expect(screen.getByTestId('transition-to-cancelado')).toBeTruthy();
+      expect(screen.queryByTestId('transition-to-borrador')).toBeNull();
+      expect(screen.queryByTestId('transition-to-finalizado')).toBeNull();
+    });
+
+    // Presionar Reanudar cambia el estado a publicado
+    await fireEvent.press(screen.getByTestId('detail-resume-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('detail-status-publicado')).toBeTruthy();
     });
   });
 

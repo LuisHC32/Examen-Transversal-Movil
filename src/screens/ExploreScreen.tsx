@@ -152,8 +152,17 @@ const ExploreEventCard: React.FC<ExploreEventCardProps> = ({
           },
         ]}
       >
+        {event.estado === 'suspendido' ? (
+          <AppText
+            variant="bodySmall"
+            style={{ color: theme.colors.onSurfaceVariant, marginBottom: 8 }}
+          >
+            {EVENT_MESSAGES.suspendedRsvpNotice}
+          </AppText>
+        ) : null}
         <RsvpSelector
           value={event.miAsistencia}
+          disabled={event.estado !== 'publicado' && event.estado !== 'en_curso'}
           testIDPrefix={`explore-rsvp-${event.id}`}
           onSelect={(next) => {
             void onSelectRsvp(next);
@@ -213,7 +222,8 @@ export const ExploreScreen: React.FC = () => {
     }
 
     const isPublicActive = (ev: LocalEvent) =>
-      ev.visibilidad === 'publico' && (ev.estado === 'publicado' || ev.estado === 'en_curso');
+      ev.visibilidad === 'publico' &&
+      (ev.estado === 'publicado' || ev.estado === 'en_curso' || ev.estado === 'suspendido');
 
     for (const ev of exploreEvents) {
       const localOverride =

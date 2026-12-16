@@ -1,6 +1,9 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { setNominatimDepsForTest } from '../src/services/geo/nominatim';
+import {
+  DEFAULT_NOMINATIM_USER_AGENT,
+  setNominatimDepsForTest,
+} from '../src/services/geo/nominatim';
 import { closeTestPool, ensureTestDatabase, resetDatabase } from './helpers/db';
 
 beforeAll(async () => {
@@ -139,5 +142,100 @@ describe('Ubicación y geocodificación (/geo)', () => {
       (await request(app).get('/geo/search?q=tres+cuatro').set('Authorization', `Bearer ${token}`))
         .status
     ).toBe(429);
+  });
+
+  it('usa User-Agent por defecto del proyecto, envía NOMINATIM_EMAIL y registra 403 y 429 con console.warn', async () => {
+    const app = createApp({ authRateLimitMax: 100, geoRateLimitMax: 60 });
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'Geo UA',
+      email: 'geoua@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const token = reg.body.token as string;
+
+    const prevUa = process.env.NOMINATIM_USER_AGENT;
+    const prevEmail = process.env.NOMINATIM_EMAIL;
+    delete process.env.NOMINATIM_USER_AGENT;
+    process.env.NOMINATIM_EMAIL = 'luis.hernandez@novatechnology.site';
+
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let seenUrl = '';
+      let seenUa = '';
+      setNominatimDepsForTest({
+        fetchFn: jest.fn(async (url: string, init?: RequestInit) => {
+          seenUrl = url;
+          seenUa = ((init?.headers ?? {}) as Record<string, string>)['User-Agent'];
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { display_name: 'Valparaíso, Chile', lat: '-33.0472', lon: '-71.6127' },
+            ],
+          };
+        }) as unknown as typeof fetch,
+        sleep: async () => undefined,
+        minIntervalMs: 0,
+      });
+
+      const okRes = await request(app)
+        .get('/geo/search?q=Valparaiso')
+        .set('Authorization', `Bearer ${token}`);
+      expect(okRes.status).toBe(200);
+      expect(seenUa).toBe(DEFAULT_NOMINATIM_USER_AGENT);
+      expect(seenUa).toBe(
+        'EventosHernandezLuis/1.0 (+https://github.com/LuisHC32/Examen-Transversal-Movil)'
+      );
+      expect(seenUrl).toContain('email=luis.hernandez%40novatechnology.site');
+
+      // 403 de Nominatim: se registra en consola con el motivo y degrada a no_disponible
+      setNominatimDepsForTest({
+        fetchFn: jest.fn(async () => ({
+          ok: false,
+          status: 403,
+          statusText: 'Forbidden',
+          text: async () => 'Access blocked: invalid User-Agent',
+        })) as unknown as typeof fetch,
+        sleep: async () => undefined,
+        minIntervalMs: 0,
+      });
+
+      const res403 = await request(app)
+        .get('/geo/search?q=Temuco+Centro')
+        .set('Authorization', `Bearer ${token}`);
+      expect(res403.status).toBe(200);
+      expect(res403.body).toEqual({ resultados: [], fuente: 'no_disponible' });
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('HTTP 403 en /search: Access blocked: invalid User-Agent')
+      );
+
+      // 429 de Nominatim: también se registra en consola
+      warnSpy.mockClear();
+      setNominatimDepsForTest({
+        fetchFn: jest.fn(async () => ({
+          ok: false,
+          status: 429,
+          statusText: 'Too Many Requests',
+          text: async () => 'Rate limit exceeded',
+        })) as unknown as typeof fetch,
+        sleep: async () => undefined,
+        minIntervalMs: 0,
+      });
+
+      const res429 = await request(app)
+        .get('/geo/reverse?lat=-33.0472&lon=-71.6127')
+        .set('Authorization', `Bearer ${token}`);
+      expect(res429.status).toBe(200);
+      expect(res429.body).toEqual({ resultados: [], fuente: 'no_disponible' });
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('HTTP 429 en /reverse: Rate limit exceeded')
+      );
+    } finally {
+      warnSpy.mockRestore();
+      if (prevUa === undefined) delete process.env.NOMINATIM_USER_AGENT;
+      else process.env.NOMINATIM_USER_AGENT = prevUa;
+      if (prevEmail === undefined) delete process.env.NOMINATIM_EMAIL;
+      else process.env.NOMINATIM_EMAIL = prevEmail;
+    }
   });
 });

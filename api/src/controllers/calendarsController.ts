@@ -29,6 +29,7 @@ import { seedSandboxEventsForUser } from '../services/calendar/sandboxProvider';
 import { encryptToken } from '../services/calendar/tokenCrypto';
 import type { CalendarProviderName } from '../services/calendar/types';
 import type { EventStatus } from '../services/eventStatus';
+import { getEffectiveLeadTimes } from '../services/reminderLeadTimes';
 import { escapeHtml } from '../utils/html';
 
 const MAX_IMPORT_RANGE_DAYS = 366;
@@ -475,7 +476,7 @@ export async function exportAllIcsHandler(
         provider: r.provider,
       });
       const custom = await getEventRemindersForUser(r.id, req.user!.id);
-      remindersMap.set(r.id, custom ?? prefs.recordatoriosMin);
+      remindersMap.set(r.id, getEffectiveLeadTimes(custom ?? prefs.recordatoriosMin, req.user!.plan));
     }
 
     const ics = generateIcs(exportList, remindersMap);
