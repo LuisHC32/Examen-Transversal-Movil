@@ -248,7 +248,12 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     try {
       const res = await fetchEventsApi({ ambito: 'explorar', limit: 50 });
-      const mapped = sortByStartDate(res.items.map((r) => fromRemoteEvent(r)));
+      const mapped = sortByStartDate(
+        res.items.map((r) => {
+          const existingLocal = eventsRef.current.find((e) => e.remoteId === r.id);
+          return fromRemoteEvent(r, existingLocal?.id);
+        })
+      );
       setExploreEvents(mapped);
       await saveExploreCache(mapped);
     } catch {
@@ -390,6 +395,13 @@ export const EventsProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!target) return null;
 
         await persistEvents(eventsRef.current.filter((ev) => ev.id !== target.id));
+        setExploreEvents((prev) => {
+          const next = prev.filter(
+            (ev) => ev.id !== target.id && (!target.remoteId || ev.remoteId !== target.remoteId)
+          );
+          void saveExploreCache(next);
+          return next;
+        });
         await enqueueOperation({
           type: 'delete',
           eventId: target.id,

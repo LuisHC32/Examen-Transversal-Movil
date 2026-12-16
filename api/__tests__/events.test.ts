@@ -199,13 +199,20 @@ describe('Gestión de eventos (/events)', () => {
     expect(byDates.body.total).toBe(1);
     expect(byDates.body.items[0].titulo).toBe('Torneo de ajedrez');
 
-    // Explorar desde otro usuario solo ve públicos publicados ajenos
-    const explore = await request(app)
+    // Explorar muestra eventos públicos publicados (tanto ajenos como propios)
+    const exploreOther = await request(app)
       .get('/events?ambito=explorar')
       .set('Authorization', `Bearer ${u2.token}`);
-    expect(explore.status).toBe(200);
-    expect(explore.body.items).toHaveLength(1);
-    expect(explore.body.items[0].titulo).toBe('Concierto de jazz');
+    expect(exploreOther.status).toBe(200);
+    expect(exploreOther.body.items).toHaveLength(1);
+    expect(exploreOther.body.items[0].titulo).toBe('Concierto de jazz');
+
+    const exploreOwner = await request(app)
+      .get('/events?ambito=explorar')
+      .set('Authorization', `Bearer ${u1.token}`);
+    expect(exploreOwner.status).toBe(200);
+    expect(exploreOwner.body.items).toHaveLength(1);
+    expect(exploreOwner.body.items[0].titulo).toBe('Concierto de jazz');
   });
 
   it('edita con PUT y PATCH, controla conflictos de baseVersion (409) y borra lógicamente apareciendo en /events/changes', async () => {

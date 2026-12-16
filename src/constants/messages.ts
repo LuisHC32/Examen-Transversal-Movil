@@ -73,7 +73,7 @@ export const EVENT_MESSAGES = {
   clearFilters: 'Limpiar filtros',
   createShortButton: 'Crear',
   emptyExploreTitle: 'No hay eventos públicos disponibles',
-  emptyExploreBody: 'Cuando otros usuarios publiquen eventos aparecerán aquí.',
+  emptyExploreBody: 'Cuando tú u otros usuarios publiquen eventos públicos aparecerán aquí.',
   emptyExploreFilteredBody: 'No encontramos eventos públicos con esa búsqueda.',
   exploreSearchPlaceholder: 'Buscar eventos públicos',
   closeNoticeLabel: 'Cerrar aviso',

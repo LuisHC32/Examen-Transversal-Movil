@@ -257,10 +257,8 @@ export async function listEvents(
       `(e.owner_id = $1 OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'finalizado')))`
     );
   } else if (filters.ambito === 'explorar') {
-    conditions.push('e.owner_id <> $1');
     conditions.push(`e.visibilidad = 'publico'`);
-    conditions.push(`e.estado = 'publicado'`);
-    conditions.push('e.ends_at >= now()');
+    conditions.push(`e.estado IN ('publicado', 'en_curso')`);
   }
 
   if (filters.estado) {
