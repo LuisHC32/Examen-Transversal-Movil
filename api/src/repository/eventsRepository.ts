@@ -556,7 +556,7 @@ export async function getChangesSince(userId: number, sinceIso: string): Promise
            OR (
              EXISTS (SELECT 1 FROM attendances a WHERE a.event_id = e.id AND a.user_id = $1)
              AND e.visibilidad = 'publico'
-             AND e.estado IN ('publicado', 'en_curso', 'finalizado')
+             AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'finalizado')
            )
          )
        ORDER BY e.updated_at ASC`,

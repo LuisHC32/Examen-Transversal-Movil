@@ -21,14 +21,14 @@
 |---|---|
 | Archivos analizados (`src/screens` y `src/components`) | 23 |
 | Pantallas con encabezado `accessibilityRole="header"` | 11 / 11 |
-| Pares de contraste WCAG AA aprobados (normal + alto contraste) | 50 / 50 |
+| Pares de contraste WCAG AA aprobados (normal + alto contraste) | 54 / 54 |
 | Exportación web (`dist/index.html` con `lang="es"` y `<title>`) | Verificada |
 | Incumplimientos detectados por `a11y:audit` | 0 |
 <!-- A11Y_AUDIT_TABLE_END -->
 
 ### Pruebas automatizadas (`npm run a11y:test`)
 
-- `a11y.contrast.test.ts`: 3 / 3 pruebas aprobadas (ratios de referencia + 50 pares del tema normal y alto contraste).
+- `a11y.contrast.test.ts`: 3 / 3 pruebas aprobadas (ratios de referencia + 54 pares del tema normal y alto contraste).
 - `a11y.components.test.tsx`: 4 / 4 pruebas aprobadas (objetivos táctiles ≥ 44×44, `allowFontScaling`, `maxFontSizeMultiplier`, `LiveRegion`, título del detalle sin recorte en escala *Muy grande*).
 - `a11y.keyboard.test.tsx`: 3 / 3 pruebas aprobadas (atajos, exclusión en inputs, desactivación, orden de foco visual en formulario, cierre de diálogo con retorno de foco).
 - `a11y.preferences.test.tsx`: 1 / 1 prueba aprobada (cambio de alto contraste y escala de texto desde Perfil con persistencia).
@@ -41,7 +41,7 @@
 
 | ID | Severidad | Criterio WCAG 2.1 | Pantalla / Archivo | Estado | Corrección aplicada |
 |---|---|---|---|---|---|
-| A11Y-01 | Media | 1.4.3 Contraste mínimo | `src/theme/palette.ts` | Corregido | Se ajustaron `onSurfaceVariant`, `outline`, `onSurfaceDisabled` y los 5 chips de estado para superar 4.5:1 en texto y 3:1 en bordes en ambos temas (50/50 pares verificados). |
+| A11Y-01 | Media | 1.4.3 Contraste mínimo | `src/theme/palette.ts` | Corregido | Se ajustaron `onSurfaceVariant`, `outline`, `onSurfaceDisabled` y los 6 chips de estado para superar 4.5:1 en texto y 3:1 en bordes en ambos temas (54/54 pares verificados). |
 | A11Y-02 | Media | 1.4.4 Cambio de tamaño de texto | `src/components/AppText.tsx`, `src/screens/EventDetailScreen.tsx` | Corregido | Se garantizó `allowFontScaling` activo, `maxFontSizeMultiplier` (2 / 2.5 en *Muy grande*) y eliminación de `numberOfLines` en el título del detalle. |
 | A11Y-03 | Media | 2.1.4 Atajos de teclado | `src/a11y/useKeyboardShortcuts.ts`, `src/screens/ProfileScreen.tsx` | Corregido | Los atajos de una letra ignoran entradas de texto (`INPUT`/`TEXTAREA`/`SELECT`) y pueden desactivarse en *Perfil → Accesibilidad*. |
 | A11Y-04 | Baja | 3.1.1 Idioma de la página | `app.json` (`web.lang`, `web.name`) | Corregido | Se configuró `lang: "es"` y título descriptivo en español, verificado en `dist/index.html` por `a11y:audit`. |
