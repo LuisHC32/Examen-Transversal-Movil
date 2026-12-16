@@ -310,4 +310,52 @@ describe('Gestión de eventos (/events)', () => {
         .status
     ).toBe(404);
   });
+
+  it('incluye un evento público suspendido en /events/changes para un asistente registrado', async () => {
+    const owner = await registerAndToken('Organizador', 'org-changes@ejemplo.cl');
+    const attendee = await registerAndToken('Asistente', 'att-changes@ejemplo.cl');
+    const { startsAt, endsAt } = futureDates();
+
+    const created = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        titulo: 'Taller reconciliable',
+        visibilidad: 'publico',
+        startsAt,
+        endsAt,
+      });
+    const eventId = created.body.event.id as number;
+
+    const published = await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'publicado' });
+    expect(published.status).toBe(200);
+
+    const rsvp = await request(app)
+      .put(`/events/${eventId}/attendance`)
+      .set('Authorization', `Bearer ${attendee.token}`)
+      .send({ estado: 'asistire' });
+    expect(rsvp.status).toBe(200);
+
+    const beforeSuspend = new Date(Date.now() - 1000).toISOString();
+
+    const suspended = await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'suspendido' });
+    expect(suspended.status).toBe(200);
+
+    const changes = await request(app)
+      .get(`/events/changes?since=${encodeURIComponent(beforeSuspend)}`)
+      .set('Authorization', `Bearer ${attendee.token}`);
+    expect(changes.status).toBe(200);
+
+    const changedEvent = (
+      changes.body.eventos as Array<{ id: number; estado: string }>
+    ).find((ev) => ev.id === eventId);
+    expect(changedEvent).toBeDefined();
+    expect(changedEvent?.estado).toBe('suspendido');
+  });
 });

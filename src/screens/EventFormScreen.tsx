@@ -124,6 +124,10 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const statusOptions: EventStatus[] = existing
     ? [existing.estado, ...getAllowedTransitions(existing.estado)]
     : ['borrador', 'publicado'];
+  const extraPublishedTransitions: EventStatus[] =
+    existing?.estado === 'publicado'
+      ? getAllowedTransitions('publicado').filter((st) => st !== 'borrador' && st !== 'publicado')
+      : [];
   const [cupoText, setCupoText] = useState(existing?.cupo ? String(existing.cupo) : '');
   const hydratedEventIdRef = useRef<string | null>(existing?.id ?? null);
 
@@ -1121,22 +1125,32 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
                   {(['borrador', 'publicado'] as const).map((st) => {
                     const selected = selectedStatus === st;
                     const label = EVENT_MESSAGES.statusLabels[st];
+                    const draftBlocked =
+                      st === 'borrador' &&
+                      existing?.estado === 'publicado' &&
+                      existing.asistentesConfirmados > 0;
                     return (
                       <Pressable
                         key={st}
-                        onPress={() => setSelectedStatus(st)}
+                        disabled={draftBlocked}
+                        onPress={() => {
+                          if (!draftBlocked) setSelectedStatus(st);
+                        }}
                         accessibilityRole="button"
                         accessibilityLabel={`Estado ${label}`}
-                        accessibilityState={{ selected }}
+                        accessibilityState={{ selected, disabled: draftBlocked }}
                         testID={`form-status-${st}`}
                         style={({ pressed }) => [
                           styles.segmentOption,
                           {
                             backgroundColor: selected
                               ? theme.colors.primary
-                              : pressed
-                                ? theme.custom.surfaceContainer
-                                : 'transparent',
+                              : draftBlocked
+                                ? theme.colors.surfaceDisabled
+                                : pressed
+                                  ? theme.custom.surfaceContainer
+                                  : 'transparent',
+                            opacity: draftBlocked ? 0.65 : 1,
                           },
                         ]}
                       >
@@ -1147,7 +1161,9 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
                             {
                               color: selected
                                 ? theme.colors.onPrimary
-                                : theme.colors.onSurfaceVariant,
+                                : draftBlocked
+                                  ? theme.colors.onSurfaceDisabled
+                                  : theme.colors.onSurfaceVariant,
                             },
                           ]}
                         >
@@ -1162,8 +1178,111 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
                     ? isEditing
                       ? 'El evento estará publicado con recordatorios y confirmaciones activas.'
                       : 'Se creará y publicará de inmediato para activar recordatorios y confirmaciones.'
-                    : 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'}
+                    : selectedStatus === 'borrador'
+                      ? 'En borrador solo tú puedes verlo y no envía recordatorios. Puedes publicarlo cuando quieras.'
+                      : selectedStatus === 'suspendido'
+                        ? 'El evento pasará a Suspendido al guardar: seguirá visible, pero sin nuevas confirmaciones ni recordatorios.'
+                        : selectedStatus === 'en_curso'
+                          ? 'El evento pasará a En curso al guardar.'
+                          : selectedStatus === 'cancelado'
+                            ? 'El evento pasará a Cancelado al guardar y quedará de solo lectura.'
+                            : 'El evento pasará a Finalizado al guardar y quedará de solo lectura.'}
                 </AppText>
+                {existing?.estado === 'publicado' && existing.asistentesConfirmados > 0 ? (
+                  <AppText
+                    variant="bodySmall"
+                    testID="form-status-reason-borrador"
+                    style={{ color: theme.colors.onSurfaceVariant }}
+                  >
+                    Borrador: No se puede volver a borrador porque ya hay asistentes confirmados.
+                  </AppText>
+                ) : null}
+                {extraPublishedTransitions.length > 0 ? (
+                  <View style={styles.extraTransitionsBlock}>
+                    <AppText
+                      variant="labelMedium"
+                      style={[styles.fieldLabel, { color: theme.colors.onSurfaceVariant }]}
+                    >
+                      Otras transiciones permitidas
+                    </AppText>
+                    <View style={styles.categoryWrap}>
+                      {extraPublishedTransitions.map((st) => {
+                        const selected = selectedStatus === st;
+                        const label = EVENT_MESSAGES.statusLabels[st];
+                        const blockReason = getTimeTransitionBlockReason(
+                          st,
+                          parseLocalInput(startsAtText) ?? existing!.startsAt
+                        );
+                        const disabled = Boolean(blockReason);
+                        return (
+                          <Pressable
+                            key={st}
+                            disabled={disabled}
+                            onPress={() => {
+                              if (!disabled) setSelectedStatus(st);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Estado ${label}`}
+                            accessibilityState={{ selected, disabled }}
+                            testID={`form-status-${st}`}
+                            style={({ pressed }) => [
+                              styles.categoryChip,
+                              {
+                                backgroundColor: selected
+                                  ? theme.colors.primary
+                                  : disabled
+                                    ? theme.colors.surfaceDisabled
+                                    : pressed
+                                      ? theme.custom.surfaceContainer
+                                      : theme.custom.surfaceContainerLow,
+                                borderColor: selected ? theme.colors.primary : subtleBorderColor,
+                                borderWidth: selected
+                                  ? theme.custom.altoContraste
+                                    ? 2
+                                    : 0
+                                  : theme.custom.borderWidth,
+                                opacity: disabled ? 0.65 : 1,
+                              },
+                            ]}
+                          >
+                            <AppText
+                              variant="labelMedium"
+                              style={[
+                                styles.chipLabel,
+                                {
+                                  color: selected
+                                    ? theme.colors.onPrimary
+                                    : disabled
+                                      ? theme.colors.onSurfaceDisabled
+                                      : theme.colors.onSurface,
+                                },
+                              ]}
+                            >
+                              {label}
+                            </AppText>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {extraPublishedTransitions.map((st) => {
+                      const reason = getTimeTransitionBlockReason(
+                        st,
+                        parseLocalInput(startsAtText) ?? existing!.startsAt
+                      );
+                      if (!reason) return null;
+                      return (
+                        <AppText
+                          key={`reason-${st}`}
+                          testID={`form-status-reason-${st}`}
+                          variant="bodySmall"
+                          style={{ color: theme.colors.onSurfaceVariant }}
+                        >
+                          {EVENT_MESSAGES.statusLabels[st]}: {reason}
+                        </AppText>
+                      );
+                    })}
+                  </View>
+                ) : null}
               </>
             ) : statusOptions.length > 1 ? (
               <>
@@ -1240,6 +1359,7 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
                     return (
                       <AppText
                         key={`reason-${st}`}
+                        testID={`form-status-reason-${st}`}
                         variant="bodySmall"
                         style={{ color: theme.colors.onSurfaceVariant }}
                       >
@@ -1485,6 +1605,10 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     paddingTop: 2,
+  },
+  extraTransitionsBlock: {
+    gap: 6,
+    marginTop: 6,
   },
   categoryChip: {
     minHeight: MIN_TOUCH,
