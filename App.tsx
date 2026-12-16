@@ -81,12 +81,12 @@ function AuthNavigator() {
       <AuthStack.Screen
         name="ForgotPassword"
         component={ForgotPasswordScreen}
-        options={{ title: AUTH_MESSAGES.forgotTitle }}
+        options={{ title: AUTH_MESSAGES.forgotTitle, headerShown: false }}
       />
       <AuthStack.Screen
         name="ResetPassword"
         component={ResetPasswordScreen}
-        options={{ title: AUTH_MESSAGES.resetTitle }}
+        options={{ title: AUTH_MESSAGES.resetTitle, headerShown: false }}
       />
     </AuthStack.Navigator>
   );

@@ -4,7 +4,7 @@ export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
   ForgotPassword: undefined;
-  ResetPassword: { email?: string } | undefined;
+  ResetPassword: { email?: string; infoMessage?: string } | undefined;
 };
 
 export type MainTabsParamList = {

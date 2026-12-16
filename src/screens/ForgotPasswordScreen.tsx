@@ -7,6 +7,7 @@ import { useFocusOnMount } from '../a11y/useFocusOnMount';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
 import { AuthBrandHeader, authHeaderTitleStyle } from '../components/AuthBrandHeader';
+import { AuthTertiaryButton } from '../components/AuthTertiaryButton';
 import { AuthTextField } from '../components/AuthTextField';
 import { LiveRegion } from '../components/LiveRegion';
 import { AUTH_MESSAGES } from '../constants/messages';
@@ -24,13 +25,11 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
 
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
     setErrorMessage(null);
-    setInfoMessage(null);
     const trimmed = email.trim();
     if (!trimmed || !trimmed.includes('@')) {
       setEmailError(AUTH_MESSAGES.emailInvalid);
@@ -40,7 +39,10 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
     setSubmitting(true);
     try {
       const res = await requestPasswordReset(trimmed);
-      setInfoMessage(res.message || AUTH_MESSAGES.forgotSent);
+      navigation.navigate('ResetPassword', {
+        email: trimmed,
+        infoMessage: res.message || AUTH_MESSAGES.forgotSent,
+      });
     } catch (err) {
       setErrorMessage(
         err instanceof ApiError ? err.message : 'No se pudo procesar la solicitud.'
@@ -62,7 +64,10 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { paddingBottom: 32 + insets.bottom },
+          {
+            paddingTop: 32 + insets.top,
+            paddingBottom: 32 + insets.bottom,
+          },
         ]}
         keyboardShouldPersistTaps="handled"
       >
@@ -112,9 +117,6 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
               testID="forgot-email"
             />
 
-            {infoMessage ? (
-              <LiveRegion message={infoMessage} politeness="polite" visible tone="info" />
-            ) : null}
             {errorMessage ? (
               <LiveRegion message={errorMessage} politeness="assertive" visible tone="error" />
             ) : null}
@@ -127,15 +129,28 @@ export const ForgotPasswordScreen: React.FC<Props> = ({ navigation }) => {
               style={styles.primaryPillButton}
             />
 
-            <AppButton
-              label={AUTH_MESSAGES.goToReset}
-              mode="outlined"
-              onPress={() =>
-                navigation.navigate('ResetPassword', { email: email.trim() || undefined })
-              }
-              style={styles.secondaryPillButton}
-            />
+            <View style={styles.inlineLinkWrap}>
+              <AuthTertiaryButton
+                label={AUTH_MESSAGES.goToReset}
+                variant="labelMedium"
+                accessibilityRole="link"
+                onPress={() =>
+                  navigation.navigate('ResetPassword', { email: email.trim() || undefined })
+                }
+                testID="forgot-have-code"
+              />
+            </View>
           </View>
+        </View>
+
+        <View style={styles.footer}>
+          <AuthTertiaryButton
+            label={AUTH_MESSAGES.backToLogin}
+            variant="labelLarge"
+            accessibilityRole="link"
+            onPress={() => navigation.navigate('Login')}
+            testID="forgot-go-login"
+          />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -150,10 +165,12 @@ const styles = StyleSheet.create({
     maxWidth: 448,
     alignSelf: 'center',
     paddingHorizontal: 24,
-    paddingTop: 24,
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 32,
   },
   mainContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     gap: 24,
   },
   authCard: {
@@ -167,10 +184,14 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
     paddingHorizontal: 24,
   },
-  secondaryPillButton: {
-    width: '100%',
-    minHeight: 48,
-    borderRadius: 9999,
-    paddingHorizontal: 24,
+  inlineLinkWrap: {
+    alignItems: 'center',
+  },
+  footer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
 });
