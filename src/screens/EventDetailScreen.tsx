@@ -8,6 +8,7 @@ import { useFocusOnMount } from '../a11y/useFocusOnMount';
 import { useFocusRing } from '../a11y/useFocusRing';
 import { AppButton } from '../components/AppButton';
 import { AppText } from '../components/AppText';
+import { AuthTertiaryButton } from '../components/AuthTertiaryButton';
 import { EmptyState } from '../components/EmptyState';
 import { LiveRegion } from '../components/LiveRegion';
 import { RsvpSelector } from '../components/RsvpSelector';
@@ -1083,53 +1084,106 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       />
 
       <Portal>
-        <Dialog visible={statusDialogOpen} onDismiss={() => setStatusDialogOpen(false)}>
-          <View accessibilityViewIsModal>
-            <Dialog.Title>{A11Y_LABELS.changeStatus}</Dialog.Title>
-            <Dialog.Content>
-              <View style={styles.managementActions}>
-                {allowedTransitions.map((st) => {
-                  const timeReason = getTimeTransitionBlockReason(st, event.startsAt);
-                  const attendeesReason =
-                    event.estado === 'publicado' &&
-                    st === 'borrador' &&
-                    event.asistentesConfirmados > 0
-                      ? 'No se puede volver a borrador porque ya hay asistentes confirmados.'
-                      : null;
-                  const blockReason = timeReason ?? attendeesReason;
-                  return (
-                    <View key={st} style={styles.transitionOptionWrap}>
-                      <AppButton
-                        label={`Cambiar a ${EVENT_MESSAGES.statusLabels[st]}`}
-                        mode="outlined"
-                        disabled={Boolean(blockReason)}
-                        testID={`transition-to-${st}`}
-                        style={styles.pillActionButton}
-                        onPress={() => {
-                          void handleStatusChange(st);
-                        }}
-                      />
-                      {blockReason ? (
-                        <AppText
-                          variant="bodySmall"
-                          testID={`transition-reason-${st}`}
-                          style={{ color: theme.colors.onSurfaceVariant }}
-                        >
-                          {blockReason}
-                        </AppText>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            </Dialog.Content>
-            <Dialog.Actions>
-              <AppButton
+        <Dialog
+          visible={statusDialogOpen}
+          onDismiss={() => setStatusDialogOpen(false)}
+          style={[
+            styles.statusDialog,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: subtleBorderColor,
+              borderWidth: theme.custom.borderWidth,
+              borderRadius: cardRadius,
+            },
+          ]}
+        >
+          <View accessibilityViewIsModal style={styles.statusDialogInner}>
+            <AppText
+              variant="titleLarge"
+              accessibilityRole="header"
+              style={[styles.statusDialogTitle, { color: theme.colors.onSurface }]}
+            >
+              {A11Y_LABELS.changeStatus}
+            </AppText>
+
+            <View style={styles.statusDialogOptions}>
+              {allowedTransitions.map((st) => {
+                const timeReason = getTimeTransitionBlockReason(st, event.startsAt);
+                const attendeesReason =
+                  event.estado === 'publicado' &&
+                  st === 'borrador' &&
+                  event.asistentesConfirmados > 0
+                    ? 'No se puede volver a borrador porque ya hay asistentes confirmados.'
+                    : null;
+                const blockReason = timeReason ?? attendeesReason;
+                const disabled = Boolean(blockReason);
+                const isDestructive = st === 'cancelado';
+                const label = `Cambiar a ${EVENT_MESSAGES.statusLabels[st]}`;
+                return (
+                  <View key={st} style={styles.transitionOptionWrap}>
+                    <Pressable
+                      disabled={disabled}
+                      onPress={() => {
+                        void handleStatusChange(st);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                      accessibilityState={{ disabled }}
+                      testID={`transition-to-${st}`}
+                      style={({ pressed }) => [
+                        styles.statusOptionButton,
+                        {
+                          backgroundColor: disabled
+                            ? theme.colors.surfaceDisabled
+                            : pressed
+                              ? isDestructive
+                                ? theme.colors.errorContainer
+                                : theme.custom.surfaceContainer
+                              : theme.custom.surfaceContainerLow,
+                          borderColor: subtleBorderColor,
+                          borderWidth: theme.custom.borderWidth,
+                          opacity: disabled ? 0.65 : 1,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="labelLarge"
+                        style={[
+                          styles.statusOptionLabel,
+                          {
+                            color: disabled
+                              ? theme.colors.onSurfaceDisabled
+                              : isDestructive
+                                ? theme.colors.error
+                                : theme.colors.onSurface,
+                          },
+                        ]}
+                      >
+                        {label}
+                      </AppText>
+                    </Pressable>
+                    {blockReason ? (
+                      <AppText
+                        variant="bodySmall"
+                        testID={`transition-reason-${st}`}
+                        style={{ color: theme.colors.onSurfaceVariant }}
+                      >
+                        {blockReason}
+                      </AppText>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+
+            <View style={styles.statusDialogFooter}>
+              <AuthTertiaryButton
                 label={AUTH_MESSAGES.cancel}
-                mode="text"
+                variant="labelLarge"
                 onPress={() => setStatusDialogOpen(false)}
+                testID="status-dialog-cancel"
               />
-            </Dialog.Actions>
+            </View>
           </View>
         </Dialog>
 
@@ -1402,5 +1456,42 @@ const styles = StyleSheet.create({
   },
   attendeeStatus: {
     fontWeight: '600',
+  },
+  statusDialog: {
+    width: '92%',
+    maxWidth: 400,
+    alignSelf: 'center',
+    elevation: 0,
+  },
+  statusDialogInner: {
+    marginTop: 0,
+    paddingTop: 20,
+    paddingHorizontal: 24,
+    paddingBottom: 14,
+    gap: 14,
+  },
+  statusDialogTitle: {
+    fontWeight: '600',
+  },
+  statusDialogOptions: {
+    gap: 8,
+  },
+  statusOptionButton: {
+    width: '100%',
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 9999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusOptionLabel: {
+    fontWeight: '600',
+    letterSpacing: 0.1,
+    textAlign: 'center',
+  },
+  statusDialogFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
   },
 });
