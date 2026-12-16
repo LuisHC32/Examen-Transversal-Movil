@@ -221,6 +221,11 @@ export async function findEventByIdForUser(
        AND (
          e.owner_id = $1
          OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'finalizado'))
+         OR (
+           e.visibilidad = 'publico'
+           AND e.estado = 'cancelado'
+           AND EXISTS (SELECT 1 FROM attendances a WHERE a.event_id = e.id AND a.user_id = $1)
+         )
        )`,
     [userId, eventId]
   );
@@ -260,7 +265,7 @@ export async function listEvents(
         )`
       );
       conditions.push(
-        `(e.owner_id = $1 OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'finalizado')))`
+        `(e.owner_id = $1 OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'cancelado', 'finalizado')))`
       );
     } else if (filters.ambito === 'explorar') {
       conditions.push(`e.visibilidad = 'publico'`);
@@ -556,7 +561,7 @@ export async function getChangesSince(userId: number, sinceIso: string): Promise
            OR (
              EXISTS (SELECT 1 FROM attendances a WHERE a.event_id = e.id AND a.user_id = $1)
              AND e.visibilidad = 'publico'
-             AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'finalizado')
+             AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'cancelado', 'finalizado')
            )
          )
        ORDER BY e.updated_at ASC`,
