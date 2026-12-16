@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PaperProvider } from 'react-native-paper';
 import { AuthProvider } from '../src/context/AuthContext';
@@ -56,7 +57,7 @@ describe('EventDetailScreen', () => {
     setOnline(true);
   });
 
-  it('muestra el botón Cambiar estado, Editar, Eliminar y el selector RSVP', async () => {
+  it('muestra el botón Cambiar estado en Gestión del evento arriba de Editar, con ancho completo, y el selector RSVP', async () => {
     const screen = await render(
       <PreferencesProvider>
         <PaperProvider theme={normalTheme}>
@@ -80,14 +81,57 @@ describe('EventDetailScreen', () => {
 
     await waitFor(() => expect(screen.getByText('Seminario de tecnología')).toBeTruthy());
 
-    expect(screen.getByTestId('detail-status-button')).toBeTruthy();
-    expect(screen.getByTestId('detail-edit-button')).toBeTruthy();
-    expect(screen.getByTestId('detail-delete-button')).toBeTruthy();
+    // No aparece en la tarjeta "Estado y visibilidad", sino en "Gestión del evento" arriba de Editar
+    const statusCard = screen.getByLabelText('Estado y visibilidad');
+    expect(within(statusCard).queryByTestId('detail-status-button')).toBeNull();
+
+    const managementCard = screen.getByLabelText('Gestión del evento');
+    const statusBtn = within(managementCard).getByTestId('detail-status-button');
+    const editBtn = within(managementCard).getByTestId('detail-edit-button');
+    const deleteBtn = within(managementCard).getByTestId('detail-delete-button');
+    expect(statusBtn).toBeTruthy();
+    expect(editBtn).toBeTruthy();
+    expect(deleteBtn).toBeTruthy();
+    expect(StyleSheet.flatten(statusBtn.props.style).width).toBe('100%');
+
+    const managementButtons = within(managementCard).getAllByRole('button');
+    expect(managementButtons[0].props.testID).toBe('detail-status-button');
+    expect(managementButtons[1].props.testID).toBe('detail-edit-button');
 
     // Selector RSVP está presente
     expect(screen.getByTestId('rsvp-asistire')).toBeTruthy();
     expect(screen.getByTestId('rsvp-quizas')).toBeTruthy();
     expect(screen.getByTestId('rsvp-no_asistire')).toBeTruthy();
+  });
+
+  it('oculta Cambiar estado y Editar cuando el evento está en un estado final sin transiciones', async () => {
+    await saveStoredEvents([{ ...EVENT_DRAFT, estado: 'cancelado' }]);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <EventDetailScreen
+                navigation={{ navigate: jest.fn(), goBack: jest.fn() } as never}
+                route={
+                  {
+                    key: 'EventDetail',
+                    name: 'EventDetail',
+                    params: { eventId: 'ev-10', remoteId: 10 },
+                  } as never
+                }
+              />
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => expect(screen.getByText('Seminario de tecnología')).toBeTruthy());
+    expect(screen.queryByTestId('detail-status-button')).toBeNull();
+    expect(screen.queryByTestId('detail-edit-button')).toBeNull();
+    expect(screen.getByTestId('detail-delete-button')).toBeTruthy();
   });
 
   it('en evento publicado futuro muestra todas las transiciones permitidas y deshabilita con motivo las bloqueadas por horario', async () => {

@@ -78,7 +78,6 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const shareBtnFocus = useFocusRing();
   const icsBtnFocus = useFocusRing();
   const deleteBtnFocus = useFocusRing();
-  const quickStatusFocus = useFocusRing();
 
   const cachedEvent = getEventById(route.params.eventId);
   const [fallbackEvent, setFallbackEvent] = useState<LocalEvent | null>(null);
@@ -639,44 +638,6 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               </View>
             ) : null}
 
-            {allowedTransitions.length > 0 ? (
-              <View style={styles.quickStatusWrap}>
-                <Pressable
-                  onPress={() => setStatusDialogOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={A11Y_LABELS.changeStatus}
-                  accessibilityHint={A11Y_LABELS.changeStatusHint}
-                  testID="detail-status-button"
-                  {...quickStatusFocus.focusHandlers}
-                  style={({ pressed }) => [
-                    styles.quickStatusBtn,
-                    {
-                      backgroundColor: pressed
-                        ? theme.custom.surfaceContainer
-                        : theme.custom.surfaceContainerLow,
-                      borderColor: subtleBorderColor,
-                      borderWidth: theme.custom.borderWidth,
-                    },
-                    quickStatusFocus.focusRingStyle,
-                  ]}
-                >
-                  <MaterialCommunityIcons
-                    name="swap-horizontal"
-                    size={18}
-                    color={theme.colors.primary}
-                    accessible={false}
-                    importantForAccessibility="no"
-                  />
-                  <AppText
-                    variant="labelMedium"
-                    style={[styles.quickActionLabel, { color: theme.colors.primary }]}
-                  >
-                    {A11Y_LABELS.changeStatus}
-                  </AppText>
-                </Pressable>
-              </View>
-            ) : null}
-
             <View style={styles.controlGroup}>
               <AppText
                 variant="labelMedium"
@@ -975,6 +936,18 @@ export const EventDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             ) : null}
 
             <View style={styles.managementActions}>
+              {allowedTransitions.length > 0 ? (
+                <AppButton
+                  label={A11Y_LABELS.changeStatus}
+                  icon="swap-horizontal"
+                  mode="outlined"
+                  accessibilityHint={A11Y_LABELS.changeStatusHint}
+                  onPress={() => setStatusDialogOpen(true)}
+                  testID="detail-status-button"
+                  style={styles.pillActionButton}
+                />
+              ) : null}
+
               {!isFinal ? (
                 <AppButton
                   label={A11Y_LABELS.editEvent}
@@ -1278,22 +1251,6 @@ const styles = StyleSheet.create({
   segmentLabel: {
     fontWeight: '600',
     letterSpacing: 0.2,
-  },
-  quickStatusBtn: {
-    minHeight: MIN_TOUCH,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 9999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  quickStatusWrap: {
-    alignItems: 'flex-start',
-  },
-  quickActionLabel: {
-    fontWeight: '600',
   },
   dividerBlock: {
     paddingTop: 12,
