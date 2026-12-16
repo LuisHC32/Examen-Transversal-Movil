@@ -140,16 +140,18 @@ describe('Flujo de recuperación y nueva contraseña', () => {
       </PreferencesProvider>
     );
 
-    // Encabezado accesible, correo precargado y mensaje de confirmación visible arriba
+    // Encabezado accesible, etiqueta del campo, correo precargado y mensaje de confirmación visible arriba
     const heading = screen.getByRole('header');
     expect(heading.props.children).toBe('Nueva contraseña');
+    expect(screen.getByTestId('reset-password').props.accessibilityLabel).toBe('Nueva contraseña');
     expect(screen.getByDisplayValue('elena@ejemplo.cl')).toBeTruthy();
     expect(
       screen.getByText('Si el correo está registrado, recibirás un código de recuperación.')
     ).toBeTruthy();
 
-    // Enlace "Volver a iniciar sesión" accesible y funcional
+    // Enlace "¿Ya tienes cuenta? Inicia sesión" accesible y funcional
     const backLoginLink = screen.getByTestId('reset-go-login');
+    expect(backLoginLink.props.accessibilityLabel).toBe('¿Ya tienes cuenta? Inicia sesión');
     expect(backLoginLink.props.accessibilityRole).toBe('link');
     expect(StyleSheet.flatten(backLoginLink.props.style).minHeight).toBeGreaterThanOrEqual(48);
     await fireEvent.press(backLoginLink);

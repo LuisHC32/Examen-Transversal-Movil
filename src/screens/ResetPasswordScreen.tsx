@@ -231,7 +231,7 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
 
         <View style={styles.footer}>
           <AuthTertiaryButton
-            label={AUTH_MESSAGES.backToLogin}
+            label={AUTH_MESSAGES.goToLogin}
             variant="labelLarge"
             accessibilityRole="link"
             onPress={() => navigation.navigate('Login')}
