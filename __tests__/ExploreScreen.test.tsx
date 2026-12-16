@@ -10,7 +10,7 @@ import { PreferencesProvider } from '../src/context/PreferencesContext';
 import { ExploreScreen } from '../src/screens/ExploreScreen';
 import { setOnline } from '../src/services/network';
 import { clearSession, saveSession } from '../src/services/session';
-import { saveExploreCache } from '../src/services/storage';
+import { saveExploreCache, saveStoredEvents } from '../src/services/storage';
 import { normalTheme } from '../src/theme/theme';
 import type { LocalEvent } from '../src/types/Event';
 
@@ -181,5 +181,60 @@ describe('ExploreScreen', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('muestra también los eventos públicos publicados propios y excluye borradores o privados', async () => {
+    await saveExploreCache([]);
+    await saveStoredEvents([
+      {
+        ...PUBLIC_EVENTS[0],
+        id: 'own-pub',
+        remoteId: 30,
+        ownerId: 1,
+        titulo: 'Evento público propio',
+        estado: 'publicado',
+        visibilidad: 'publico',
+      },
+      {
+        ...PUBLIC_EVENTS[0],
+        id: 'own-draft',
+        remoteId: 31,
+        ownerId: 1,
+        titulo: 'Evento borrador propio',
+        estado: 'borrador',
+        visibilidad: 'publico',
+      },
+      {
+        ...PUBLIC_EVENTS[0],
+        id: 'own-private',
+        remoteId: 32,
+        ownerId: 1,
+        titulo: 'Evento privado propio',
+        estado: 'publicado',
+        visibilidad: 'privado',
+      },
+    ]);
+
+    const screen = await render(
+      <PreferencesProvider>
+        <PaperProvider theme={normalTheme}>
+          <AuthProvider>
+            <EventsProvider>
+              <NavigationContainer>
+                <Stack.Navigator>
+                  <Stack.Screen name="Explorar" component={ExploreScreen} />
+                </Stack.Navigator>
+              </NavigationContainer>
+            </EventsProvider>
+          </AuthProvider>
+        </PaperProvider>
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Evento público propio')).toBeTruthy();
+    });
+    expect(screen.queryByText('Evento borrador propio')).toBeNull();
+    expect(screen.queryByText('Evento privado propio')).toBeNull();
   });
 });

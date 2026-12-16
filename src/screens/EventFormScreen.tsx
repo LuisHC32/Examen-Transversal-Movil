@@ -61,7 +61,20 @@ function toLocalInput(iso: string): string {
 function parseLocalInput(text: string): Date | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
-  // Soporta ISO completo o "AAAA-MM-DD HH:mm"
+  // Interpretar "AAAA-MM-DD HH:mm" explícitamente en hora local (evita desfase UTC en Hermes)
+  const localMatch = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (localMatch) {
+    const [, y, m, day, hh, mm, ss] = localMatch;
+    const localDate = new Date(
+      Number(y),
+      Number(m) - 1,
+      Number(day),
+      Number(hh),
+      Number(mm),
+      ss ? Number(ss) : 0
+    );
+    return Number.isNaN(localDate.getTime()) ? null : localDate;
+  }
   const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
   const d = new Date(normalized);
   return Number.isNaN(d.getTime()) ? null : d;

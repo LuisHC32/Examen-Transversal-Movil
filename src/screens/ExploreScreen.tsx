@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -12,7 +12,7 @@ import {
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from 'react-native-paper';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useFocusOnMount } from '../a11y/useFocusOnMount';
 import { useFocusRing } from '../a11y/useFocusRing';
@@ -168,7 +168,7 @@ export const ExploreScreen: React.FC = () => {
   const theme = useTheme<AppTheme>();
   const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0, left: 0, right: 0 };
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
-  const { exploreEvents, refreshExplore, setAttendance } = useEvents();
+  const { events, exploreEvents, refreshExplore, setAttendance } = useEvents();
   const headerRef = useFocusOnMount();
   const createBtnFocus = useFocusRing();
   const closeBannerFocus = useFocusRing();
@@ -192,11 +192,56 @@ export const ExploreScreen: React.FC = () => {
     return () => clearTimeout(timer);
   }, [feedbackState]);
 
+  useFocusEffect(
+    useCallback(() => {
+      if (isOnline()) {
+        void refreshExplore();
+      }
+    }, [refreshExplore])
+  );
+
+  const visibleExploreEvents = useMemo(() => {
+    const byKey = new Map<string, LocalEvent>();
+    const myEventsByRemoteId = new Map<number, LocalEvent>();
+    const myEventsById = new Map<string, LocalEvent>();
+
+    for (const ev of events) {
+      myEventsById.set(ev.id, ev);
+      if (typeof ev.remoteId === 'number') {
+        myEventsByRemoteId.set(ev.remoteId, ev);
+      }
+    }
+
+    const isPublicActive = (ev: LocalEvent) =>
+      ev.visibilidad === 'publico' && (ev.estado === 'publicado' || ev.estado === 'en_curso');
+
+    for (const ev of exploreEvents) {
+      const localOverride =
+        (typeof ev.remoteId === 'number' ? myEventsByRemoteId.get(ev.remoteId) : undefined) ??
+        myEventsById.get(ev.id);
+      const candidate = localOverride ?? ev;
+      if (!isPublicActive(candidate)) continue;
+      const key =
+        typeof candidate.remoteId === 'number' ? `r:${candidate.remoteId}` : `l:${candidate.id}`;
+      byKey.set(key, candidate);
+    }
+
+    for (const ev of events) {
+      if (!isPublicActive(ev)) continue;
+      const key = typeof ev.remoteId === 'number' ? `r:${ev.remoteId}` : `l:${ev.id}`;
+      byKey.set(key, ev);
+    }
+
+    return Array.from(byKey.values()).sort(
+      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()
+    );
+  }, [events, exploreEvents]);
+
   const hasFilters = Boolean(query.trim() || categoryFilter !== 'todas');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return exploreEvents.filter((ev) => {
+    return visibleExploreEvents.filter((ev) => {
       if (categoryFilter !== 'todas' && ev.categoria !== categoryFilter) return false;
       if (q) {
         const hay = `${ev.titulo} ${ev.descripcion} ${ev.lugar ?? ''}`.toLowerCase();
@@ -204,7 +249,7 @@ export const ExploreScreen: React.FC = () => {
       }
       return true;
     });
-  }, [exploreEvents, categoryFilter, query]);
+  }, [visibleExploreEvents, categoryFilter, query]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
