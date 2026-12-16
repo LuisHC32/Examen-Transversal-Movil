@@ -53,7 +53,10 @@ export async function upsertAttendance(
     const isOwner = ev.owner_id === userId;
     const isVisibleToOther =
       ev.visibilidad === 'publico' &&
-      (ev.estado === 'publicado' || ev.estado === 'en_curso' || ev.estado === 'finalizado');
+      (ev.estado === 'publicado' ||
+        ev.estado === 'en_curso' ||
+        ev.estado === 'suspendido' ||
+        ev.estado === 'finalizado');
 
     if (!isOwner && !isVisibleToOther) {
       await client.query('ROLLBACK');
@@ -153,7 +156,10 @@ export async function removeAttendance(
   const isOwner = ev.owner_id === userId;
   const isVisibleToOther =
     ev.visibilidad === 'publico' &&
-    (ev.estado === 'publicado' || ev.estado === 'en_curso' || ev.estado === 'finalizado');
+    (ev.estado === 'publicado' ||
+      ev.estado === 'en_curso' ||
+      ev.estado === 'suspendido' ||
+      ev.estado === 'finalizado');
 
   if (!isOwner && !isVisibleToOther) {
     return { status: 'not_found' };

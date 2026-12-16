@@ -75,6 +75,7 @@ describe('Compartir eventos en redes sociales (share.ts)', () => {
 
     expect(canSharePublicLink(privateEv)).toBe(false);
     expect(canSharePublicLink(draftEv)).toBe(false);
+    expect(canSharePublicLink({ ...PUBLIC_EVENT, estado: 'suspendido' })).toBe(true);
     expect(buildSocialShareUrls(privateEv)).toBeNull();
     expect(buildSocialShareUrls(draftEv)).toBeNull();
 

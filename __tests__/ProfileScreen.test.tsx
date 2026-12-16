@@ -157,4 +157,103 @@ describe('ProfileScreen', () => {
       expect(screen.getByTestId('pref-scale-grande').props.accessibilityState.selected).toBe(true);
     });
   });
+
+  it('en plan free las antelaciones de recordatorio funcionan como selección única', async () => {
+    const patchPayloads: Array<Record<string, unknown>> = [];
+    let storedLeadTimes = [60];
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/users/me/profile')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          text: async () =>
+            JSON.stringify({
+              user: { id: 1, nombre: 'Luis', email: 'luis@cl.cl', plan: 'free' },
+              plan: 'free',
+              capacidades: {
+                cambioPlanDemo: true,
+                maxRecordatoriosPorEvento: 1,
+                maxCalendarios: 1,
+                autoSyncCalendario: false,
+                exportacionMasivaIcs: false,
+                maxRecomendaciones: 3,
+              },
+              preferencias: {
+                pushActivado: true,
+                canalRecordatorios: true,
+                canalCambiosEstado: true,
+                recordatoriosMin: storedLeadTimes,
+                silencioDesde: null,
+                silencioHasta: null,
+                zonaHoraria: 'America/Santiago',
+                altoContraste: false,
+                escalaTexto: 'normal',
+                reducirMovimiento: false,
+                atajosTeclado: true,
+              },
+              resumen: { eventosCreados: 1, eventosAsistidos: 0 },
+            }),
+        };
+      }
+      if (url.includes('/users/me/preferences') && init?.method === 'PATCH') {
+        const patch = JSON.parse(String(init.body)) as Record<string, unknown>;
+        patchPayloads.push(patch);
+        if (Array.isArray(patch.recordatoriosMin)) {
+          storedLeadTimes = patch.recordatoriosMin as number[];
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          text: async () =>
+            JSON.stringify({
+              preferencias: {
+                pushActivado: true,
+                canalRecordatorios: true,
+                canalCambiosEstado: true,
+                recordatoriosMin: storedLeadTimes,
+                silencioDesde: null,
+                silencioHasta: null,
+                zonaHoraria: 'America/Santiago',
+                altoContraste: false,
+                escalaTexto: 'normal',
+                reducirMovimiento: false,
+                atajosTeclado: true,
+                ...patch,
+              },
+            }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () =>
+          JSON.stringify({
+            user: { id: 1, nombre: 'Luis', email: 'luis@cl.cl', plan: 'free' },
+            preferencias: { recordatoriosMin: storedLeadTimes },
+          }),
+      };
+    }) as unknown as typeof fetch;
+
+    const screen = await render(
+      <PreferencesProvider>
+        <Wrapper />
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pref-lead-60').props.accessibilityState.selected).toBe(true);
+      expect(screen.getByTestId('pref-lead-15').props.accessibilityState.selected).toBe(false);
+    });
+
+    await fireEvent.press(screen.getByTestId('pref-lead-15'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pref-lead-15').props.accessibilityState.selected).toBe(true);
+      expect(screen.getByTestId('pref-lead-60').props.accessibilityState.selected).toBe(false);
+    });
+    expect(patchPayloads).toContainEqual({ recordatoriosMin: [15] });
+  });
 });

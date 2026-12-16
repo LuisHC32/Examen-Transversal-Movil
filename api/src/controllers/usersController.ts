@@ -11,6 +11,7 @@ import {
   updateUserName,
   updateUserPlan,
 } from '../repository/usersRepository';
+import { validateReminderLeadTimes } from '../services/reminderLeadTimes';
 import { UserPlan } from '../types/express';
 
 const HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -30,24 +31,6 @@ function readBoolean(value: unknown, field: string): { value: boolean } | { erro
     return { error: `El campo «${field}» debe ser verdadero o falso.` };
   }
   return { value };
-}
-
-function readReminders(value: unknown): { value: number[] } | { error: string } {
-  if (!Array.isArray(value) || value.length < 1) {
-    return { error: 'Debes indicar al menos 1 antelación de recordatorio.' };
-  }
-  const seen = new Set<number>();
-  const result: number[] = [];
-  for (const item of value) {
-    if (typeof item !== 'number' || !Number.isInteger(item) || item < 5 || item > 10080) {
-      return { error: 'Cada antelación debe ser un número entero entre 5 y 10080 minutos.' };
-    }
-    if (!seen.has(item)) {
-      seen.add(item);
-      result.push(item);
-    }
-  }
-  return { value: result };
 }
 
 function readQuietHour(value: unknown, field: string): { value: string | null } | { error: string } {
@@ -155,12 +138,16 @@ export async function patchPreferences(
     }
 
     if (body.recordatoriosMin !== undefined) {
-      const parsed = readReminders(body.recordatoriosMin);
-      if ('error' in parsed) {
-        res.status(400).json({ error: parsed.error });
+      const validated = validateReminderLeadTimes(body.recordatoriosMin, req.user!.plan);
+      if (!validated.ok) {
+        if (validated.status === 403) {
+          res.status(403).json({ error: validated.error, codigo: validated.codigo });
+        } else {
+          res.status(400).json({ error: validated.error });
+        }
         return;
       }
-      patch.recordatoriosMin = parsed.value;
+      patch.recordatoriosMin = validated.minutos;
     }
 
     if (body.silencioDesde !== undefined) {

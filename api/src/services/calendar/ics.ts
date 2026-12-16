@@ -108,7 +108,7 @@ function formatUtcIcsDate(iso: string): string {
 }
 
 function mapStatusToIcs(estado: EventStatus): 'TENTATIVE' | 'CONFIRMED' | 'CANCELLED' {
-  if (estado === 'borrador') return 'TENTATIVE';
+  if (estado === 'borrador' || estado === 'suspendido') return 'TENTATIVE';
   if (estado === 'cancelado') return 'CANCELLED';
   return 'CONFIRMED';
 }

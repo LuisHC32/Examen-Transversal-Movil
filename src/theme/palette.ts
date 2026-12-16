@@ -1,6 +1,12 @@
 import type { HexColorPair } from '../a11y/contrast';
 
-export type EventStatusKey = 'borrador' | 'publicado' | 'en_curso' | 'cancelado' | 'finalizado';
+export type EventStatusKey =
+  | 'borrador'
+  | 'publicado'
+  | 'en_curso'
+  | 'suspendido'
+  | 'cancelado'
+  | 'finalizado';
 
 export interface StatusVisual {
   background: string;
@@ -27,6 +33,12 @@ export const NORMAL_STATUS_COLORS: Record<EventStatusKey, StatusVisual> = {
     foreground: '#005230',
     border: '#005230',
     icon: 'play-circle-outline',
+  },
+  suspendido: {
+    background: '#FFF0C2',
+    foreground: '#5C3B00',
+    border: '#9A6300',
+    icon: 'pause-circle-outline',
   },
   cancelado: {
     background: '#FFDAD6',
@@ -60,6 +72,12 @@ export const HIGH_CONTRAST_STATUS_COLORS: Record<EventStatusKey, StatusVisual> =
     foreground: '#001A66',
     border: '#001A66',
     icon: 'play-circle-outline',
+  },
+  suspendido: {
+    background: '#FFF8E1',
+    foreground: '#4A2C00',
+    border: '#4A2C00',
+    icon: 'pause-circle-outline',
   },
   cancelado: {
     background: '#FFEBEE',

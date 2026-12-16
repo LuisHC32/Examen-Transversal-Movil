@@ -55,10 +55,11 @@ export async function insertNotificationIfNew(input: {
   cuerpo: string;
   dedupeKey: string;
   pushEstado: NotificationPushStatus;
+  leida?: boolean;
 }): Promise<NotificationRecord | null> {
   const res = await pool.query<RawNotificationRow>(
-    `INSERT INTO notifications (user_id, event_id, tipo, titulo, cuerpo, dedupe_key, push_estado)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO notifications (user_id, event_id, tipo, titulo, cuerpo, dedupe_key, push_estado, leida)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (user_id, dedupe_key) DO NOTHING
      RETURNING id, user_id, event_id, tipo, titulo, cuerpo, dedupe_key, leida, push_estado, push_intentos, created_at`,
     [
@@ -69,10 +70,25 @@ export async function insertNotificationIfNew(input: {
       input.cuerpo.slice(0, 300),
       input.dedupeKey.slice(0, 160),
       input.pushEstado,
+      input.leida ?? false,
     ]
   );
   if (res.rowCount === 0) return null;
   return mapNotification(res.rows[0]);
+}
+
+export async function findExistingDedupeKeys(
+  userId: number,
+  dedupeKeys: string[]
+): Promise<Set<string>> {
+  if (dedupeKeys.length === 0) return new Set();
+  const res = await pool.query<{ dedupe_key: string }>(
+    `SELECT dedupe_key
+     FROM notifications
+     WHERE user_id = $1 AND dedupe_key = ANY($2::varchar[])`,
+    [userId, dedupeKeys]
+  );
+  return new Set(res.rows.map((r) => r.dedupe_key));
 }
 
 export async function updateNotificationPushStatus(

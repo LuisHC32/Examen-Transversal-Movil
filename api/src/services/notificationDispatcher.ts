@@ -12,6 +12,7 @@ import {
   updateNotificationPushStatus,
 } from '../repository/notificationsRepository';
 import { getOrCreatePreferences } from '../repository/preferencesRepository';
+import { STATUS_LABELS } from './eventStatus';
 import { getPushClient, PushChannelId, PushClient, PushMessage } from './push';
 import { realtimeHub } from './realtime/hub';
 
@@ -173,14 +174,6 @@ export async function dispatchNotification(input: {
     notification: { ...created, pushEstado: delivery.status },
   };
 }
-
-const STATUS_LABELS: Record<string, string> = {
-  borrador: 'Borrador',
-  publicado: 'Publicado',
-  en_curso: 'En curso',
-  cancelado: 'Cancelado',
-  finalizado: 'Finalizado',
-};
 
 export async function notifyEventStatusChange(
   event: EventRecord,

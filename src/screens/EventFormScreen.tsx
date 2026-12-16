@@ -34,6 +34,7 @@ import {
   EventStatus,
   EventVisibility,
   getAllowedTransitions,
+  getTimeTransitionBlockReason,
 } from '../types/Event';
 import type { AppStackParamList } from '../types/navigation';
 
@@ -309,6 +310,14 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const handleSubmit = async () => {
     const input = validateAndBuild();
     if (!input) return;
+
+    if (isEditing && existing && selectedStatus !== existing.estado) {
+      const timeBlockReason = getTimeTransitionBlockReason(selectedStatus, input.startsAt);
+      if (timeBlockReason) {
+        setFormError(timeBlockReason);
+        return;
+      }
+    }
 
     setSubmitting(true);
     try {
@@ -1157,52 +1166,88 @@ export const EventFormScreen: React.FC<Props> = ({ navigation, route }) => {
                 </AppText>
               </>
             ) : statusOptions.length > 1 ? (
-              <View style={styles.categoryWrap}>
-                {statusOptions.map((st) => {
-                  const selected = selectedStatus === st;
-                  const label = EVENT_MESSAGES.statusLabels[st];
-                  return (
-                    <Pressable
-                      key={st}
-                      onPress={() => setSelectedStatus(st)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Estado ${label}`}
-                      accessibilityState={{ selected }}
-                      testID={`form-status-${st}`}
-                      style={({ pressed }) => [
-                        styles.categoryChip,
-                        {
-                          backgroundColor: selected
-                            ? theme.colors.primary
-                            : pressed
-                              ? theme.custom.surfaceContainer
-                              : theme.custom.surfaceContainerLow,
-                          borderColor: selected ? theme.colors.primary : subtleBorderColor,
-                          borderWidth: selected
-                            ? theme.custom.altoContraste
-                              ? 2
-                              : 0
-                            : theme.custom.borderWidth,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="labelMedium"
-                        style={[
-                          styles.chipLabel,
+              <>
+                <View style={styles.categoryWrap}>
+                  {statusOptions.map((st) => {
+                    const selected = selectedStatus === st;
+                    const label = EVENT_MESSAGES.statusLabels[st];
+                    const blockReason =
+                      existing && st !== existing.estado
+                        ? getTimeTransitionBlockReason(
+                            st,
+                            parseLocalInput(startsAtText) ?? existing.startsAt
+                          )
+                        : null;
+                    const disabled = Boolean(blockReason);
+                    return (
+                      <Pressable
+                        key={st}
+                        disabled={disabled}
+                        onPress={() => {
+                          if (!disabled) setSelectedStatus(st);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Estado ${label}`}
+                        accessibilityState={{ selected, disabled }}
+                        testID={`form-status-${st}`}
+                        style={({ pressed }) => [
+                          styles.categoryChip,
                           {
-                            color: selected
-                              ? theme.colors.onPrimary
-                              : theme.colors.onSurface,
+                            backgroundColor: selected
+                              ? theme.colors.primary
+                              : disabled
+                                ? theme.colors.surfaceDisabled
+                                : pressed
+                                  ? theme.custom.surfaceContainer
+                                  : theme.custom.surfaceContainerLow,
+                            borderColor: selected ? theme.colors.primary : subtleBorderColor,
+                            borderWidth: selected
+                              ? theme.custom.altoContraste
+                                ? 2
+                                : 0
+                              : theme.custom.borderWidth,
+                            opacity: disabled ? 0.65 : 1,
                           },
                         ]}
                       >
-                        {label}
+                        <AppText
+                          variant="labelMedium"
+                          style={[
+                            styles.chipLabel,
+                            {
+                              color: selected
+                                ? theme.colors.onPrimary
+                                : disabled
+                                  ? theme.colors.onSurfaceDisabled
+                                  : theme.colors.onSurface,
+                            },
+                          ]}
+                        >
+                          {label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {statusOptions
+                  .filter((st) => existing && st !== existing.estado)
+                  .map((st) => {
+                    const reason = getTimeTransitionBlockReason(
+                      st,
+                      parseLocalInput(startsAtText) ?? existing!.startsAt
+                    );
+                    if (!reason) return null;
+                    return (
+                      <AppText
+                        key={`reason-${st}`}
+                        variant="bodySmall"
+                        style={{ color: theme.colors.onSurfaceVariant }}
+                      >
+                        {EVENT_MESSAGES.statusLabels[st]}: {reason}
                       </AppText>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                    );
+                  })}
+              </>
             ) : (
               <AppText variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
                 Estado actual: {EVENT_MESSAGES.statusLabels[selectedStatus]}.{' '}

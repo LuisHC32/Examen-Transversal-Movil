@@ -9,6 +9,10 @@ import {
 } from '../repository/notificationsRepository';
 import { getOrCreatePreferences } from '../repository/preferencesRepository';
 import { dispatchNotification } from '../services/notificationDispatcher';
+import {
+  getEffectiveLeadTimes,
+  validateReminderLeadTimes,
+} from '../services/reminderLeadTimes';
 import { parsePositiveId } from './eventsController';
 
 export async function listNotificationsHandler(
@@ -129,7 +133,7 @@ export async function getEventRemindersHandler(
     const custom = await getEventRemindersForUser(eventId, req.user!.id);
     const prefs = await getOrCreatePreferences(req.user!.id);
     const minutos = custom ?? prefs.recordatoriosMin;
-    const efectivos = req.user!.plan === 'premium' ? minutos : minutos.slice(0, 1);
+    const efectivos = getEffectiveLeadTimes(minutos, req.user!.plan);
 
     res.status(200).json({
       minutos,
@@ -160,35 +164,17 @@ export async function putEventRemindersHandler(
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (!Array.isArray(body.minutos) || body.minutos.length < 1) {
-      res.status(400).json({
-        error: 'Debes indicar al menos 1 antelación de recordatorio.',
-      });
+    const validated = validateReminderLeadTimes(body.minutos, req.user!.plan);
+    if (!validated.ok) {
+      if (validated.status === 403) {
+        res.status(403).json({ error: validated.error, codigo: validated.codigo });
+      } else {
+        res.status(400).json({ error: validated.error });
+      }
       return;
     }
 
-    const unique: number[] = [];
-    for (const item of body.minutos) {
-      if (typeof item !== 'number' || !Number.isInteger(item) || item < 5 || item > 10080) {
-        res.status(400).json({
-          error: 'Cada antelación debe ser un entero entre 5 y 10080 minutos.',
-        });
-        return;
-      }
-      if (!unique.includes(item)) {
-        unique.push(item);
-      }
-    }
-
-    if (unique.length > 1 && req.user!.plan !== 'premium') {
-      res.status(403).json({
-        error: 'Esta función es solo para el plan premium.',
-        codigo: 'PREMIUM_REQUERIDO',
-      });
-      return;
-    }
-
-    const saved = await setEventRemindersForUser(eventId, req.user!.id, unique);
+    const saved = await setEventRemindersForUser(eventId, req.user!.id, validated.minutos);
     res.status(200).json({ minutos: saved });
   } catch (err) {
     next(err);

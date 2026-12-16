@@ -115,6 +115,21 @@ export async function updateUserPlan(id: number, plan: UserPlan): Promise<AuthUs
          WHERE user_id = $1`,
         [id]
       );
+      await client.query(
+        `UPDATE user_preferences
+         SET recordatorios_min = ARRAY[(SELECT MIN(m) FROM unnest(recordatorios_min) AS m)],
+             updated_at = now()
+         WHERE user_id = $1
+           AND cardinality(recordatorios_min) > 1`,
+        [id]
+      );
+      await client.query(
+        `UPDATE event_reminders
+         SET minutos = ARRAY[(SELECT MIN(m) FROM unnest(minutos) AS m)]
+         WHERE user_id = $1
+           AND cardinality(minutos) > 1`,
+        [id]
+      );
     }
     await client.query('COMMIT');
     return mapUser(res.rows[0]);

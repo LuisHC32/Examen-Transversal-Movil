@@ -12,6 +12,12 @@ const PLACEHOLDER_ENCRYPTION_KEYS = new Set([
   'changeme',
 ]);
 
+const EXAMPLE_DOMAIN_RE = /\bexample\.(com|org|net|edu)\b|\bejemplo\.(cl|com|org|net)\b/i;
+
+export function hasExampleDomain(value: string): boolean {
+  return EXAMPLE_DOMAIN_RE.test(value);
+}
+
 export type PushMode = 'simulado' | 'expo';
 
 export function getAllowedOrigins(raw?: string): string[] {
@@ -106,5 +112,18 @@ export function assertConfig(env: NodeJS.ProcessEnv = process.env): void {
   const recUrl = (env.RECOMMENDATIONS_URL ?? '').trim();
   if (isProd && recUrl && !recUrl.startsWith('https://')) {
     throw new Error('Configuración inválida: RECOMMENDATIONS_URL debe usar https:// en producción.');
+  }
+
+  if (env.NODE_ENV !== 'test') {
+    const nominatimUa = (env.NOMINATIM_USER_AGENT ?? '').trim();
+    const nominatimEmail = (env.NOMINATIM_EMAIL ?? '').trim();
+    if (
+      (nominatimUa && hasExampleDomain(nominatimUa)) ||
+      (nominatimEmail && hasExampleDomain(nominatimEmail))
+    ) {
+      console.warn(
+        'Advertencia: NOMINATIM_USER_AGENT o NOMINATIM_EMAIL usa un dominio de ejemplo. Nominatim puede devolver 403; configura un identificador o correo real.'
+      );
+    }
   }
 }

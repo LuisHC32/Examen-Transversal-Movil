@@ -255,7 +255,8 @@ MICROSOFT_REDIRECT_URI=http://localhost:3000/calendars/outlook/callback
 
 # APIs externas
 NOMINATIM_URL=https://nominatim.openstreetmap.org
-NOMINATIM_USER_AGENT=EventosHernandezLuis/1.0 (contacto@example.com)
+NOMINATIM_USER_AGENT=EventosHernandezLuis/1.0 (+https://github.com/LuisHC32/Examen-Transversal-Movil)
+NOMINATIM_EMAIL=
 RECOMMENDATIONS_URL=
 ```
 
@@ -267,7 +268,7 @@ EXPO_PUBLIC_API_URL=http://192.168.1.10:3000
 EXPO_PUBLIC_WS_URL=ws://192.168.1.10:3000/realtime
 ```
 
-Reglas de `assertConfig()` (extiende la de EVU1): `JWT_SECRET` obligatorio, ≥ 32 caracteres y distinto de los valores de ejemplo; `CORS_ORIGIN` sin `*` y obligatorio en producción; en producción `ENABLE_PLAN_TOGGLE` y `ENABLE_DEV_ENDPOINTS` deben ser `false` o faltar, `TOKEN_ENCRYPTION_KEY` debe decodificar a 32 bytes, y `PUSH_MODE` solo puede ser `simulado` o `expo`. Si `PUSH_MODE=expo` y no hay `EXPO_PUSH_URL`, falla al arrancar.
+Reglas de `assertConfig()` (extiende la de EVU1): `JWT_SECRET` obligatorio, ≥ 32 caracteres y distinto de los valores de ejemplo; `CORS_ORIGIN` sin `*` y obligatorio en producción; en producción `ENABLE_PLAN_TOGGLE` y `ENABLE_DEV_ENDPOINTS` deben ser `false` o faltar, `TOKEN_ENCRYPTION_KEY` debe decodificar a 32 bytes, y `PUSH_MODE` solo puede ser `simulado` o `expo`. Si `PUSH_MODE=expo` y no hay `EXPO_PUSH_URL`, falla al arrancar. Fuera de `NODE_ENV=test`, si `NOMINATIM_USER_AGENT` o `NOMINATIM_EMAIL` conservan un dominio de ejemplo (`example.com`, etc.), emite una advertencia con `console.warn`.
 
 ---
 
@@ -311,7 +312,7 @@ CREATE TABLE IF NOT EXISTS events (
   latitude      DOUBLE PRECISION CHECK (latitude BETWEEN -90 AND 90),
   longitude     DOUBLE PRECISION CHECK (longitude BETWEEN -180 AND 180),
   estado        VARCHAR(12) NOT NULL DEFAULT 'borrador'
-                CHECK (estado IN ('borrador', 'publicado', 'en_curso', 'cancelado', 'finalizado')),
+                CHECK (estado IN ('borrador', 'publicado', 'en_curso', 'suspendido', 'cancelado', 'finalizado')),
   visibilidad   VARCHAR(10) NOT NULL DEFAULT 'privado' CHECK (visibilidad IN ('privado', 'publico')),
   cupo          INTEGER CHECK (cupo IS NULL OR cupo > 0),
   provider      VARCHAR(10) CHECK (provider IN ('google', 'outlook', 'ics')),
@@ -457,14 +458,17 @@ Notas del modelo:
 
 Matriz de transiciones (`api/src/services/eventStatus.ts`, función pura `canTransition(desde, hacia)`):
 
-| Desde \ Hacia | borrador | publicado | en_curso | cancelado | finalizado |
-|---|:-:|:-:|:-:|:-:|:-:|
-| borrador | — | sí | no | sí | no |
-| publicado | sí | — | sí | sí | sí |
-| en_curso | no | no | — | sí | sí |
-| cancelado | no | no | no | — | no |
-| finalizado | no | no | no | no | — |
+| Desde \ Hacia | borrador | publicado | en_curso | suspendido | cancelado | finalizado |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| borrador | — | sí | no | no | sí | no |
+| publicado | sí | — | sí | sí | sí | sí |
+| en_curso | no | no | — | sí | sí | sí |
+| suspendido | no | sí | sí | — | sí | no |
+| cancelado | no | no | no | no | — | no |
+| finalizado | no | no | no | no | no | — |
 
+- `suspendido` representa un evento pausado que puede editarse y reanudarse (`publicado` o `en_curso`, o cancelarse). No es un estado final; no permite volver a `borrador` ni pasar directo a `finalizado`.
+- **Regla de tiempo:** pasar a `finalizado` solo se permite si el evento ya empezó (`now >= startsAt`); pasar a `en_curso` solo desde 60 minutos antes del inicio (`EN_CURSO_ANTICIPACION_MIN`, configurable). Si no se cumple, responde `409 { error: "<motivo claro>", codigo: "TRANSICION_INVALIDA" }`.
 - Volver de `publicado` a `borrador` solo si no hay asistentes confirmados (si los hay, 409 con mensaje claro).
 - `cancelado` y `finalizado` son finales: el evento queda de solo lectura (no se edita, solo se elimina).
 - Transición inválida: `409 { error: "No se puede pasar de «publicado» a «borrador»", codigo: "TRANSICION_INVALIDA" }`.
@@ -476,14 +480,14 @@ Matriz de transiciones (`api/src/services/eventStatus.ts`, función pura `canTra
 | Acción | Quién puede |
 |---|---|
 | Ver un evento `privado` | Solo el dueño (otro usuario recibe 404) |
-| Ver un evento `publico` | El dueño; los demás solo si está `publicado`, `en_curso` o `finalizado` |
+| Ver un evento `publico` | El dueño; los demás solo si está `publicado`, `en_curso`, `suspendido` o `finalizado` |
 | Editar, cambiar estado, eliminar, ver lista de asistentes | Solo el dueño (otro usuario: 404, nunca 403, para no revelar existencia) |
-| RSVP | Cualquier usuario autenticado sobre un evento que puede ver y que esté `publicado` o `en_curso` (el dueño también puede confirmar el suyo) |
+| RSVP | Cualquier usuario autenticado sobre un evento que puede ver y que esté `publicado` o `en_curso` (el dueño también puede confirmar el suyo); un evento `suspendido` sigue visible pero rechaza nuevas confirmaciones con `409` |
 | Ver sus notificaciones, dispositivos, preferencias, conexiones de calendario | Solo el propio usuario |
 
-- `ambito=mios`: eventos donde `owner_id = userId`. `ambito=asistire`: eventos con RSVP del usuario en `asistire` o `quizas`. `ambito=explorar`: eventos `publico` + `publicado` ajenos y futuros.
+- `ambito=mios`: eventos donde `owner_id = userId`. `ambito=asistire`: eventos con RSVP del usuario en `asistire` o `quizas` (incluyendo `suspendido`). `ambito=explorar`: eventos `publico` en estado `publicado`, `en_curso` o `suspendido` (estos últimos con insignia "Suspendido" y sin nuevos RSVP).
 - Un cupo lleno rechaza nuevos `asistire` con 409 `CUPO_LLENO` (los `quizas` y `no_asistire` no cuentan para el cupo).
-- Al cancelar un evento, las asistencias se conservan (para avisar) pero ya no se permiten cambios de RSVP.
+- Al cancelar o suspender un evento, las asistencias se conservan (para avisar) pero ya no se permiten nuevas confirmaciones de RSVP (sí se permite quitar la asistencia existente).
 
 ### 7.3 Planes `free` y `premium`
 
@@ -492,20 +496,20 @@ Middleware `requirePremium`: responde `403 { error: "Esta función es solo para 
 | Función | free | premium |
 |---|---|---|
 | Crear y gestionar eventos, RSVP, push, compartir | Sí | Sí |
-| Recordatorios por evento | 1 antelación (la de preferencias o una elegida) | Hasta 4 antelaciones por evento (ej. 24 h, 1 h, 15 min) |
+| Recordatorios por evento y preferencias | 1 antelación (selección única; enviar más de 1 responde `403 PREMIUM_REQUERIDO`) | Sin límite de antelaciones simultáneas (ej. 24 h, 1 h, 15 min) |
 | Calendarios conectados | 1 proveedor, sincronización manual | Google y Outlook a la vez, **sincronización automática** al crear, editar o eliminar |
 | Exportar `.ics` | Un evento a la vez | **Exportación masiva** de todos sus eventos |
 | Recomendaciones de eventos similares | Hasta 3 | Hasta 10, con motivos detallados y fuente externa si está configurada |
 
-Cambio de plan para pruebas y demo: `PUT /users/me/plan { plan: "free" | "premium" }` funciona **solo** si `ENABLE_PLAN_TOGGLE=true` y `NODE_ENV !== 'production'`; si no, 404. En la app, `ProfileScreen` muestra el interruptor "Activar plan premium (modo demo)" únicamente cuando la API respondió que el cambio está habilitado (`GET /users/me/profile` devuelve `capacidades.cambioPlanDemo`). Un cambio a `free` no borra datos; solo desactiva `auto_sync` y deja de aplicar las antelaciones extra (se conservan guardadas).
+Cambio de plan para pruebas y demo: `PUT /users/me/plan { plan: "free" | "premium" }` funciona **solo** si `ENABLE_PLAN_TOGGLE=true` y `NODE_ENV !== 'production'`; si no, 404. En la app, `ProfileScreen` muestra el interruptor "Activar plan premium (modo demo)" únicamente cuando la API respondió que el cambio está habilitado (`GET /users/me/profile` devuelve `capacidades.cambioPlanDemo`). Al bajar de `premium` a `free` se desactiva `auto_sync` y se conservan las antelaciones recortándolas únicamente a la más cercana (menor cantidad de minutos); lo mismo hace la migración idempotente para cuentas `free` que tuvieran varias antelaciones guardadas.
 
 ### 7.4 Notificaciones y recordatorios
 
-**Tipos:** `recordatorio` (por cercanía) y `cambio_estado` (publicado, en curso, cancelado, finalizado, y cambios de fecha u hora relevantes). Cada tipo respeta su canal en `user_preferences`.
+**Tipos:** `recordatorio` (por cercanía) y `cambio_estado` (publicado, en curso, suspendido, cancelado, finalizado, y cambios de fecha u hora relevantes). Cada tipo respeta su canal en `user_preferences`.
 
-**Destinatarios del cambio de estado:** asistentes con RSVP `asistire` o `quizas` y el dueño, excepto quien hizo el cambio. **Destinatarios de recordatorio:** el dueño y los asistentes con `asistire` o `quizas` de eventos `publicado` o `en_curso` aún no iniciados.
+**Destinatarios del cambio de estado:** asistentes con RSVP `asistire` o `quizas` y el dueño, excepto quien hizo el cambio. **Destinatarios de recordatorio:** el dueño y los asistentes con `asistire` o `quizas` de eventos `publicado` o `en_curso` aún no iniciados (excluye `borrador`, `suspendido`, `cancelado` y `finalizado`).
 
-**Antelación:** minutos antes del inicio. Valor por evento (`event_reminders`) si existe; si no, el de `user_preferences.recordatorios_min` (por defecto 60). Los usuarios `free` usan solo el primer valor. Opciones sugeridas en la UI: 24 h (1440), 1 h (60), 15 min (15), además de un campo libre de 5 a 10080 minutos.
+**Antelación:** minutos antes del inicio. Valor por evento (`event_reminders`) si existe; si no, el de `user_preferences.recordatorios_min` (por defecto 60). Los usuarios `free` solo pueden guardar 1 antelación (más de 1 responde `403 PREMIUM_REQUERIDO`) y ante valores heredados siempre se aplica la más cercana (menor minutos). Opciones sugeridas en la UI: 24 h (1440), 1 h (60), 15 min (15), además de un campo libre de 5 a 10080 minutos.
 
 **Planificador (`reminderScheduler.ts`):**
 
@@ -515,7 +519,7 @@ export function startReminderScheduler(intervalMs?: number): () => void; // devu
 ```
 
 1. Cada `REMINDER_TICK_MS` (60 000 por defecto) busca, para cada par (evento, usuario destinatario, antelación), los casos donde `starts_at - minutos <= now < starts_at` (ventana de gracia hasta el inicio, para no perder recordatorios si el servidor estuvo caído).
-2. Inserta en `notifications` con `dedupe_key = "recordatorio:{eventId}:{minutos}:{epochSegundosDeStartsAt}"` y `ON CONFLICT (user_id, dedupe_key) DO NOTHING RETURNING id`. Solo si la inserción devuelve fila se envía el push. Si el evento cambia de fecha, el `dedupe_key` cambia y el recordatorio se vuelve a generar.
+2. El texto del recordatorio se arma siempre con el tiempo **real** restante en la zona horaria del usuario (`"en 50 minutos"`, `"en 1 hora"`, `"en 2 horas"`, `"mañana a las HH:mm"`, `"el DD-MM a las HH:mm"`). Si varias antelaciones están vencidas simultáneamente, se envía solo la más cercana y las restantes se insertan con `push_estado = 'omitida'` para que no salgan después, manteniendo el formato exacto de `dedupe_key = "recordatorio:{eventId}:{minutos}:{epochSegundosDeStartsAt}"` y `ON CONFLICT (user_id, dedupe_key) DO NOTHING RETURNING id`. Solo si la inserción devuelve fila se envía el push. Si el evento cambia de fecha, el `dedupe_key` cambia y el recordatorio se vuelve a generar.
 3. El envío usa `PushClient` (interfaz) con dos implementaciones: `ExpoPushClient` (POST a `EXPO_PUSH_URL` en lotes de hasta 100, cabecera `Authorization: Bearer EXPO_ACCESS_TOKEN` si existe, lee los tickets y marca `DeviceNotRegistered` borrando ese token de `device_tokens`) y `SimulatedPushClient` (registra en memoria para las pruebas y en consola, sin datos sensibles).
 4. Horas de silencio (`silencio_desde` / `silencio_hasta` en `HH:mm`, en la zona del usuario, pueden cruzar medianoche): si el instante cae dentro, `push_estado = 'diferida'` y se envía en el primer tick fuera del silencio si el evento aún no empezó; si ya empezó pasa a `omitida`. La notificación sigue visible en el centro de notificaciones.
 5. Los push `error` se reintentan en ticks posteriores hasta 3 intentos (`push_intentos`).
@@ -556,10 +560,10 @@ export interface CalendarProvider {
 - **Flujo OAuth real:** `POST /calendars/:provider/connect` devuelve `{ modo: 'real', authUrl }` con un `state` firmado (HS256, `sub` = userId, `provider`, vence en 10 min, un solo uso). La app abre la URL con `WebBrowser.openAuthSessionAsync`. El `redirect_uri` apunta a la API (`GET /calendars/:provider/callback`, ruta pública, valida el `state`, canjea el código, guarda los tokens cifrados y responde una página HTML mínima en español "Cuenta conectada. Ya puedes volver a la aplicación." con escape de cualquier valor). Al volver, la app consulta `GET /calendars/connections`. Los tokens nunca llegan a la app.
 - **Tokens en reposo:** AES-256-GCM con `TOKEN_ENCRYPTION_KEY` (`tokenCrypto.ts`, IV aleatorio por valor, formato `iv:tag:cifrado` en base64). Nunca se registran ni se devuelven.
 - **Reintentos (`retry.ts`):** `withRetry(fn, { intentos: 3, baseMs: 500, sleep })` con retroceso exponencial y jitter; reintenta errores de red, timeouts (10 s), 429 (respetando `Retry-After`) y 5xx; no reintenta otros 4xx. Un 401 del proveedor intenta una vez refrescar el token. `sleep` es inyectable para que las pruebas no esperen. Si se agotan los intentos, el `calendar_link` queda en `sync_estado = 'error'` con `ultimo_error` legible, la API responde `502 { error: "No se pudo sincronizar con Google Calendar. Inténtalo más tarde.", codigo: "PROVEEDOR_NO_DISPONIBLE" }` (para sincronización manual) y el planificador reintenta los enlaces en error o pendientes en cada tick (máximo 5 intentos).
-- **Exportar (sincronizar hacia el calendario):** para cada evento propio (no eliminado, no importado desde ese mismo proveedor) crea o actualiza la copia usando `calendar_links`. Evento `cancelado` elimina o marca la copia como cancelada; evento eliminado borra la copia. Es idempotente: sincronizar dos veces no duplica.
+- **Exportar (sincronizar hacia el calendario):** para cada evento propio (no eliminado, no importado desde ese mismo proveedor) crea o actualiza la copia usando `calendar_links`. Evento `cancelado` elimina o marca la copia como cancelada; evento eliminado borra la copia; evento `suspendido` conserva la copia externa sin borrarla. Es idempotente: sincronizar dos veces no duplica.
 - **Importar:** `POST /calendars/:provider/import { desde, hasta }` (rango máximo 366 días, máximo 500 eventos). Cada evento externo se guarda en `events` con `provider` y `external_id`, estado `publicado`, visibilidad `privado`. Si ya existe (mismo `owner_id + provider + external_id`) se **actualiza** si cambió el `etag` o los datos, y no se crea otro. Un evento que ya es copia exportada por la propia app (existe en `calendar_links` con ese `external_id`) se omite para no volver a importarlo. Respuesta: `{ creados, actualizados, omitidos, errores }`.
 - **Auto-sync premium:** al crear, editar, cambiar estado o eliminar un evento propio, si el usuario es premium y tiene conexiones con `auto_sync = true`, se encola la sincronización de ese evento sin bloquear la respuesta (la respuesta HTTP no espera al proveedor). Si el usuario baja a `free` deja de ejecutarse.
-- **.ics (`ics.ts`, sin librerías externas, RFC 5545):** generar `VCALENDAR` (`PRODID:-//Eventos Hernandez Luis//ES`, `VERSION:2.0`, `CALSCALE:GREGORIAN`, `METHOD:PUBLISH`) con un `VEVENT` por evento: `UID:evento-{id}@eventos-hernandez-luis` (o el `external_id` si es importado), `DTSTAMP`, `DTSTART` y `DTEND` en UTC con `Z`, `SUMMARY`, `DESCRIPTION`, `LOCATION`, `GEO` si hay coordenadas, `CATEGORIES`, `STATUS` (`TENTATIVE` borrador, `CONFIRMED` publicado/en curso/finalizado, `CANCELLED` cancelado) y un `VALARM` por antelación configurada. Escape de `\`, `;`, `,` y saltos de línea; pliegue de líneas a 75 octetos; saltos `\r\n`. Leer: desplegar líneas, des-escapar, soportar `DTSTART` en UTC, en hora local flotante, `VALUE=DATE` (todo el día → 00:00 a 23:59 de la zona del usuario) y `TZID` de zonas IANA (usando `Intl.DateTimeFormat` para calcular el desfase). `RRULE` no se expande: se importa solo la primera ocurrencia y se cuenta en `omitidos` con motivo `"recurrencia no soportada"`. Máximo 500 eventos y 512 KB por archivo (ruta `POST /calendars/import/ics` con `express.text({ type: 'text/calendar', limit: '512kb' })` propio; el límite global sigue en 50 kb). Un `UID` repetido dentro del mismo archivo o ya importado no crea duplicados (`provider = 'ics'`, `external_id = UID`).
+- **.ics (`ics.ts`, sin librerías externas, RFC 5545):** generar `VCALENDAR` (`PRODID:-//Eventos Hernandez Luis//ES`, `VERSION:2.0`, `CALSCALE:GREGORIAN`, `METHOD:PUBLISH`) con un `VEVENT` por evento: `UID:evento-{id}@eventos-hernandez-luis` (o el `external_id` si es importado), `DTSTAMP`, `DTSTART` y `DTEND` en UTC con `Z`, `SUMMARY`, `DESCRIPTION`, `LOCATION`, `GEO` si hay coordenadas, `CATEGORIES`, `STATUS` (`TENTATIVE` borrador y suspendido, `CONFIRMED` publicado/en curso/finalizado, `CANCELLED` cancelado) y un `VALARM` por antelación configurada. Escape de `\`, `;`, `,` y saltos de línea; pliegue de líneas a 75 octetos; saltos `\r\n`. Leer: desplegar líneas, des-escapar, soportar `DTSTART` en UTC, en hora local flotante, `VALUE=DATE` (todo el día → 00:00 a 23:59 de la zona del usuario) y `TZID` de zonas IANA (usando `Intl.DateTimeFormat` para calcular el desfase). `RRULE` no se expande: se importa solo la primera ocurrencia y se cuenta en `omitidos` con motivo `"recurrencia no soportada"`. Máximo 500 eventos y 512 KB por archivo (ruta `POST /calendars/import/ics` con `express.text({ type: 'text/calendar', limit: '512kb' })` propio; el límite global sigue en 50 kb). Un `UID` repetido dentro del mismo archivo o ya importado no crea duplicados (`provider = 'ics'`, `external_id = UID`).
 
 ### 7.6 Almacenamiento local, cola y conflictos
 
@@ -581,9 +585,9 @@ export interface CalendarProvider {
 
 ### 7.8 APIs externas
 
-- **Ubicación (`GET /geo/search?q=` y `GET /geo/reverse?lat=&lon=`):** proxy de la API a OpenStreetMap Nominatim (`/search?format=jsonv2&addressdetails=1&limit=5&accept-language=es` y `/reverse`). Cumplir la política de uso: cabecera `User-Agent` propia (`NOMINATIM_USER_AGENT`), máximo 1 petición por segundo (cola interna), caché en `geo_cache` (clave normalizada, vigencia 7 días), timeout de 5 s, `q` de 3 a 120 caracteres. Respuesta normalizada `{ resultados: [{ nombre, latitude, longitude }], fuente: 'nominatim' | 'cache' | 'no_disponible' }`. Si Nominatim falla y no hay caché: `200` con `resultados: []` y `fuente: 'no_disponible'`, para que la app siga permitiendo escribir el lugar a mano o ingresar coordenadas. En la app, `geo.ts` guarda también una caché local y `mapLinks(lat, lon, nombre)` devuelve el enlace de OpenStreetMap (`https://www.openstreetmap.org/?mlat=…&mlon=…#map=16/…`) y el esquema `geo:` para abrir la app de mapas con `Linking.openURL`. No se usa un SDK de mapas.
+- **Ubicación (`GET /geo/search?q=` y `GET /geo/reverse?lat=&lon=`):** proxy de la API a OpenStreetMap Nominatim (`/search?format=jsonv2&addressdetails=1&limit=5&accept-language=es` y `/reverse`). Cumplir la política de uso: cabecera `User-Agent` propia (`NOMINATIM_USER_AGENT`, por defecto `EventosHernandezLuis/1.0 (+https://github.com/LuisHC32/Examen-Transversal-Movil)`), parámetro `email` opcional (`NOMINATIM_EMAIL`), registro con `console.warn` ante respuestas 403 o 429 con su motivo, máximo 1 petición por segundo (cola interna), caché en `geo_cache` (clave normalizada, vigencia 7 días), timeout de 5 s, `q` de 3 a 120 caracteres. Respuesta normalizada `{ resultados: [{ nombre, latitude, longitude }], fuente: 'nominatim' | 'cache' | 'no_disponible' }`. Si Nominatim falla y no hay caché: `200` con `resultados: []` y `fuente: 'no_disponible'`, para que la app siga permitiendo escribir el lugar a mano o ingresar coordenadas. En la app, `geo.ts` guarda también una caché local y `mapLinks(lat, lon, nombre)` devuelve el enlace de OpenStreetMap (`https://www.openstreetmap.org/?mlat=…&mlon=…#map=16/…`) y el esquema `geo:` para abrir la app de mapas con `Linking.openURL`. No se usa un SDK de mapas.
 - **Recomendaciones (`GET /events/:id/recomendaciones`):** el motor local puntúa eventos públicos y publicados futuros (distintos del evento, no eliminados): misma `categoria` (+3), Jaccard de `etiquetas` (hasta +3), distancia (Haversine) ≤ 25 km (hasta +2, decrece linealmente), cercanía de fecha dentro de 30 días (hasta +1). Devuelve `{ evento, puntaje, motivos: string[] }` ordenado y limitado según plan. Si `RECOMMENDATIONS_URL` está definida, consulta esa fuente (`GET ?categoria=&lat=&lon=&etiquetas=`, timeout 4 s, respuesta validada campo por campo) y mezcla con el motor local; si falla, usa solo el local sin error visible (`fuente` en la respuesta). Fallback sin conexión en la app: `recommendations.ts` calcula con los eventos guardados en el dispositivo y muestra "Sugerencias con los datos guardados en tu dispositivo".
-- **Compartir (`share.ts`):** `buildShareMessage(evento)` arma un resumen estructurado (título, fecha y hora en `DD-MM-AAAA HH:mm`, lugar, enlace). `shareEvent(evento)` usa `Share.share({ title, message, url })` del núcleo de React Native (la hoja nativa incluye todas las redes instaladas). Además `ShareSheet` ofrece accesos directos con plantillas: X (`https://twitter.com/intent/tweet?text=…&url=…`), WhatsApp (`https://wa.me/?text=…`), LinkedIn (`https://www.linkedin.com/sharing/share-offsite/?url=…`) y "Copiar resumen" (`expo-clipboard`). Todos los parámetros con `encodeURIComponent`. Solo se puede compartir un evento `publicado` y `publico` con enlace; los privados o borradores solo ofrecen "Copiar resumen". El enlace público es `PUBLIC_BASE_URL/public/eventos/:id`: página HTML mínima en español con metaetiquetas Open Graph, que **escapa todo valor** y expone solo título, fecha, lugar y descripción de eventos `publico` + `publicado`/`en_curso` (otros estados: 404).
+- **Compartir (`share.ts`):** `buildShareMessage(evento)` arma un resumen estructurado (título, fecha y hora en `DD-MM-AAAA HH:mm`, lugar, enlace). `shareEvent(evento)` usa `Share.share({ title, message, url })` del núcleo de React Native (la hoja nativa incluye todas las redes instaladas). Además `ShareSheet` ofrece accesos directos con plantillas: X (`https://twitter.com/intent/tweet?text=…&url=…`), WhatsApp (`https://wa.me/?text=…`), LinkedIn (`https://www.linkedin.com/sharing/share-offsite/?url=…`) y "Copiar resumen" (`expo-clipboard`). Todos los parámetros con `encodeURIComponent`. Solo se puede compartir un evento `publicado`, `en_curso` o `suspendido` y `publico` con enlace; los privados o borradores solo ofrecen "Copiar resumen". El enlace público es `PUBLIC_BASE_URL/public/eventos/:id`: página HTML mínima en español con metaetiquetas Open Graph, que **escapa todo valor** y expone solo título, fecha, lugar y descripción de eventos `publico` + `publicado`/`en_curso`/`suspendido` (en estado `suspendido` muestra la insignia "Suspendido"; otros estados: 404).
 
 ---
 
@@ -651,8 +655,8 @@ Validaciones de evento (funciones `readXxx` en el controlador): `titulo` texto 1
 | Pantalla | Contenido y comportamiento |
 |---|---|
 | **Mis eventos** | Lista (`FlatList`) de eventos propios y a los que asisto, con `EventCard` (título, fecha, lugar, `StatusChip`, ícono de sincronizado o pendiente). Barra de búsqueda por texto; filtros por estado, categoría y rango de fechas (chips y diálogo); ordenar por fecha. Deslizar hacia abajo para actualizar. Estado vacío con botón "Crear evento". `FAB` "Nuevo evento". Eliminar con diálogo de confirmación y Snackbar "Evento eliminado" con "Deshacer" durante 5 s. |
-| **Explorar** | Eventos públicos y publicados de otros usuarios con filtros y búsqueda; requiere red, y muestra lo último guardado si no hay. RSVP rápido desde la tarjeta. |
-| **Detalle del evento** | Todos los datos; acciones según el rol. Dueño: editar, cambiar estado (menú con solo las transiciones válidas), eliminar, ver asistentes, recordatorios del evento, sincronizar con calendario, exportar `.ics`. Todos: `RsvpSelector` (Asistiré / Quizás / No asistiré), compartir, ubicación con "Abrir en el mapa" y coordenadas, "Eventos similares" y "Agregar a mi calendario" (descarga `.ics`). |
+| **Explorar** | Eventos públicos publicados, en curso o suspendidos (con insignia "Suspendido" y RSVP bloqueado) con filtros y búsqueda; requiere red, y muestra lo último guardado si no hay. RSVP rápido desde la tarjeta. |
+| **Detalle del evento** | Todos los datos; acciones según el rol. Dueño: editar, "Cambiar estado" (diálogo con todas las transiciones válidas, deshabilitando con motivo las bloqueadas por regla de tiempo), "Reanudar" para eventos suspendidos, eliminar, ver asistentes, recordatorios del evento, sincronizar con calendario, exportar `.ics`. Todos: `RsvpSelector` (Asistiré / Quizás / No asistiré), compartir, ubicación con "Abrir en el mapa" y coordenadas, "Eventos similares" y "Agregar a mi calendario" (descarga `.ics`). |
 | **Formulario de evento** | Título, descripción, categoría, etiquetas, fecha y hora de inicio y fin (`DateTimePicker`), ubicación con búsqueda en `/geo/search` (lista de sugerencias; alternativa: escribir a mano o usar `expo-location` como en EVU1), visibilidad, cupo. Validación en línea con `HelperText` y mensajes en español. Guarda local primero y encola. |
 | **Notificaciones** | Centro de notificaciones (lista, marcar leída, "Marcar todas como leídas"). Al tocar una, abre el evento. Botón "Enviar notificación de prueba". Aviso claro cuando falta permiso, con botón "Abrir ajustes" (`Linking.openSettings()`). |
 | **Calendarios** | Tarjeta por proveedor (Google, Outlook): estado (no conectado / conectado / modo demostración), botones Conectar, Sincronizar ahora, Importar, Desconectar; interruptor de sincronización automática (premium; en free se muestra bloqueado con el texto "Disponible en el plan premium"). Sección `.ics`: "Importar archivo .ics" (`expo-document-picker` → `POST /calendars/import/ics`), "Exportar todos mis eventos (.ics)" (premium) y exportación individual en el detalle. Resumen del resultado: "3 creados, 1 actualizado, 2 omitidos". |
@@ -975,7 +979,7 @@ Ejecutar en este orden y dejar la salida resumida en el informe final de la últ
 | Requisito del examen | Dónde se implementa | Dónde se prueba |
 |---|---|---|
 | Crear, editar, eliminar, listar, filtrar eventos | 7.1, 7.2, 8, Fase 2 | `events.test.ts`, `EventListScreen.test.tsx`, `EventFormScreen.test.tsx` |
-| Cambiar estado (borrador, publicado, en curso, cancelado, finalizado) | 7.1, Fase 2 | `status.test.ts`, `EventDetailScreen.test.tsx` |
+| Cambiar estado (borrador, publicado, en curso, suspendido, cancelado, finalizado) | 7.1, Fase 2 | `status.test.ts`, `EventDetailScreen.test.tsx` |
 | Confirmar asistencia (RSVP) | 7.2, Fase 2 | `attendance.test.ts`, `EventDetailScreen.test.tsx` |
 | Notificaciones push (eventos próximos y cambios de estado) con `expo-notifications`, Expo Push API y tokens por dispositivo | 7.4, Fase 4 | `push.test.ts`, `reminders.test.ts`, `notifications.test.ts` |
 | Recordatorios por proximidad (24 h, 1 h, 15 min, configurables, sin duplicados) | 7.4, Fase 4 | `reminders.test.ts` (API y app) |

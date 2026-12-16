@@ -124,6 +124,7 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
   const dotColorForStatus = (status: EventStatus, isSelected: boolean): string => {
     if (isSelected) return theme.colors.onPrimary;
     if (status === 'cancelado') return theme.colors.error;
+    if (status === 'suspendido') return theme.custom.statusColors.suspendido.border;
     if (status === 'publicado' || status === 'en_curso') return theme.colors.primary;
     return theme.colors.outline;
   };

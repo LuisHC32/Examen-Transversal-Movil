@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS events (
   latitude      DOUBLE PRECISION CHECK (latitude BETWEEN -90 AND 90),
   longitude     DOUBLE PRECISION CHECK (longitude BETWEEN -180 AND 180),
   estado        VARCHAR(12) NOT NULL DEFAULT 'borrador'
-                CHECK (estado IN ('borrador', 'publicado', 'en_curso', 'cancelado', 'finalizado')),
+                CHECK (estado IN ('borrador', 'publicado', 'en_curso', 'suspendido', 'cancelado', 'finalizado')),
   visibilidad   VARCHAR(10) NOT NULL DEFAULT 'privado' CHECK (visibilidad IN ('privado', 'publico')),
   cupo          INTEGER CHECK (cupo IS NULL OR cupo > 0),
   provider      VARCHAR(10) CHECK (provider IN ('google', 'outlook', 'ics')),

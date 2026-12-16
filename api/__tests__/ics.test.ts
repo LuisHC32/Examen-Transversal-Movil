@@ -99,6 +99,28 @@ describe('Generador y lector RFC 5545 (.ics)', () => {
     expect(ics).toContain('\\nATTENDEE:mailto:atacante@evil.com');
   });
 
+  it('exporta un evento suspendido con STATUS:TENTATIVE', () => {
+    const ics = generateIcs([
+      {
+        id: 55,
+        titulo: 'Feria pausada',
+        descripcion: 'Reprogramación pendiente',
+        categoria: 'cultura',
+        startsAt: '2026-12-23T15:00:00.000Z',
+        endsAt: '2026-12-23T18:00:00.000Z',
+        lugar: 'Centro Cultural',
+        latitude: null,
+        longitude: null,
+        estado: 'suspendido',
+        externalId: null,
+        provider: null,
+      },
+    ]);
+
+    expect(ics).toContain('STATUS:TENTATIVE');
+    expect(ics).not.toContain('STATUS:CANCELLED');
+  });
+
   it('lee UTC, hora flotante, VALUE=DATE, TZID, líneas plegadas, detecta RRULE y rechaza archivo corrupto', () => {
     const sample = [
       'BEGIN:VCALENDAR',

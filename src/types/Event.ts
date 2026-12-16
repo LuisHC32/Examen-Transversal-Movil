@@ -1,4 +1,12 @@
-export type EventStatus = 'borrador' | 'publicado' | 'en_curso' | 'cancelado' | 'finalizado';
+export type EventStatus =
+  | 'borrador'
+  | 'publicado'
+  | 'en_curso'
+  | 'suspendido'
+  | 'cancelado'
+  | 'finalizado';
+
+export const EN_CURSO_ANTICIPACION_MIN = 60;
 
 export type EventCategory =
   | 'general'
@@ -28,6 +36,7 @@ export const EVENT_STATUSES: readonly EventStatus[] = [
   'borrador',
   'publicado',
   'en_curso',
+  'suspendido',
   'cancelado',
   'finalizado',
 ];
@@ -130,8 +139,9 @@ export type EventMutation =
 
 const TRANSITION_MATRIX: Record<EventStatus, readonly EventStatus[]> = {
   borrador: ['publicado', 'cancelado'],
-  publicado: ['borrador', 'en_curso', 'cancelado', 'finalizado'],
-  en_curso: ['cancelado', 'finalizado'],
+  publicado: ['borrador', 'en_curso', 'suspendido', 'cancelado', 'finalizado'],
+  en_curso: ['suspendido', 'cancelado', 'finalizado'],
+  suspendido: ['publicado', 'en_curso', 'cancelado'],
   cancelado: [],
   finalizado: [],
 };
@@ -142,4 +152,28 @@ export function getAllowedTransitions(estado: EventStatus): EventStatus[] {
 
 export function isFinalEventStatus(estado: EventStatus): boolean {
   return estado === 'cancelado' || estado === 'finalizado';
+}
+
+export function getTimeTransitionBlockReason(
+  hacia: EventStatus,
+  startsAt: Date | string,
+  now: Date = new Date(),
+  anticipacionMin: number = EN_CURSO_ANTICIPACION_MIN
+): string | null {
+  const startMs = typeof startsAt === 'string' ? new Date(startsAt).getTime() : startsAt.getTime();
+  if (Number.isNaN(startMs)) return null;
+  const nowMs = now.getTime();
+
+  if (hacia === 'finalizado' && nowMs < startMs) {
+    return 'Solo se puede finalizar un evento que ya comenzó.';
+  }
+
+  if (hacia === 'en_curso') {
+    const earliestMs = startMs - anticipacionMin * 60 * 1000;
+    if (nowMs < earliestMs) {
+      return `Solo se puede pasar a «En curso» desde ${anticipacionMin} minutos antes del inicio.`;
+    }
+  }
+
+  return null;
 }

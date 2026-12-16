@@ -111,4 +111,47 @@ describe('Configuración de entorno (assertConfig)', () => {
       })
     ).toThrow(/RECOMMENDATIONS_URL/);
   });
+
+  it('advierte con console.warn si NOMINATIM_USER_AGENT o NOMINATIM_EMAIL usa un dominio de ejemplo fuera de test', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      assertConfig({
+        ...validBaseEnv,
+        NODE_ENV: 'development',
+        NOMINATIM_USER_AGENT: 'EventosApp/1.0 (contacto@example.com)',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain('NOMINATIM_USER_AGENT');
+
+      warnSpy.mockClear();
+      assertConfig({
+        ...validBaseEnv,
+        NODE_ENV: 'development',
+        NOMINATIM_EMAIL: 'soporte@example.com',
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      // En entorno de test no debe emitir la advertencia
+      warnSpy.mockClear();
+      assertConfig({
+        ...validBaseEnv,
+        NODE_ENV: 'test',
+        NOMINATIM_USER_AGENT: 'EventosApp/1.0 (contacto@example.com)',
+        NOMINATIM_EMAIL: 'soporte@example.com',
+      });
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // Con User-Agent real sin dominio de ejemplo no advierte
+      warnSpy.mockClear();
+      assertConfig({
+        ...validBaseEnv,
+        NODE_ENV: 'development',
+        NOMINATIM_USER_AGENT:
+          'EventosHernandezLuis/1.0 (+https://github.com/LuisHC32/Examen-Transversal-Movil)',
+      });
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

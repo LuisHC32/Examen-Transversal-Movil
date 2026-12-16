@@ -1,5 +1,10 @@
 import { pool } from '../db/pool';
-import { canTransition, EventStatus, isFinalStatus } from '../services/eventStatus';
+import {
+  canTransition,
+  EventStatus,
+  getTimeTransitionBlockReason,
+  isFinalStatus,
+} from '../services/eventStatus';
 
 export type EventCategory =
   | 'general'
@@ -215,7 +220,7 @@ export async function findEventByIdForUser(
        AND e.deleted_at IS NULL
        AND (
          e.owner_id = $1
-         OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'finalizado'))
+         OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'finalizado'))
        )`,
     [userId, eventId]
   );
@@ -241,74 +246,78 @@ export async function listEvents(
   userId: number,
   filters: ListEventsFilters
 ): Promise<{ items: EventRecord[]; total: number; page: number; limit: number }> {
-  const conditions: string[] = ['e.deleted_at IS NULL'];
-  const params: unknown[] = [userId];
+  const buildFilterClause = (baseParams: unknown[]): { whereClause: string; params: unknown[] } => {
+    const conditions: string[] = ['e.deleted_at IS NULL'];
+    const params: unknown[] = [...baseParams];
 
-  if (filters.ambito === 'mios') {
-    conditions.push('e.owner_id = $1');
-  } else if (filters.ambito === 'asistire') {
-    conditions.push(
-      `EXISTS (
-        SELECT 1 FROM attendances a
-        WHERE a.event_id = e.id AND a.user_id = $1 AND a.estado IN ('asistire', 'quizas')
-      )`
-    );
-    conditions.push(
-      `(e.owner_id = $1 OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'finalizado')))`
-    );
-  } else if (filters.ambito === 'explorar') {
-    conditions.push(`e.visibilidad = 'publico'`);
-    conditions.push(`e.estado IN ('publicado', 'en_curso')`);
-  }
+    if (filters.ambito === 'mios') {
+      conditions.push('e.owner_id = $1');
+    } else if (filters.ambito === 'asistire') {
+      conditions.push(
+        `EXISTS (
+          SELECT 1 FROM attendances a
+          WHERE a.event_id = e.id AND a.user_id = $1 AND a.estado IN ('asistire', 'quizas')
+        )`
+      );
+      conditions.push(
+        `(e.owner_id = $1 OR (e.visibilidad = 'publico' AND e.estado IN ('publicado', 'en_curso', 'suspendido', 'finalizado')))`
+      );
+    } else if (filters.ambito === 'explorar') {
+      conditions.push(`e.visibilidad = 'publico'`);
+      conditions.push(`e.estado IN ('publicado', 'en_curso', 'suspendido')`);
+    }
 
-  if (filters.estado) {
-    params.push(filters.estado);
-    conditions.push(`e.estado = $${params.length}`);
-  }
+    if (filters.estado) {
+      params.push(filters.estado);
+      conditions.push(`e.estado = $${params.length}`);
+    }
 
-  if (filters.categoria) {
-    params.push(filters.categoria);
-    conditions.push(`e.categoria = $${params.length}`);
-  }
+    if (filters.categoria) {
+      params.push(filters.categoria);
+      conditions.push(`e.categoria = $${params.length}`);
+    }
 
-  if (filters.etiqueta) {
-    params.push(filters.etiqueta);
-    conditions.push(`$${params.length} = ANY(e.etiquetas)`);
-  }
+    if (filters.etiqueta) {
+      params.push(filters.etiqueta);
+      conditions.push(`$${params.length} = ANY(e.etiquetas)`);
+    }
 
-  if (filters.q) {
-    params.push(`%${filters.q}%`);
-    const idx = params.length;
-    conditions.push(`(e.titulo ILIKE $${idx} OR e.descripcion ILIKE $${idx})`);
-  }
+    if (filters.q) {
+      params.push(`%${filters.q}%`);
+      const idx = params.length;
+      conditions.push(`(e.titulo ILIKE $${idx} OR e.descripcion ILIKE $${idx})`);
+    }
 
-  if (filters.desde) {
-    params.push(filters.desde);
-    conditions.push(`e.starts_at >= $${params.length}`);
-  }
+    if (filters.desde) {
+      params.push(filters.desde);
+      conditions.push(`e.starts_at >= $${params.length}`);
+    }
 
-  if (filters.hasta) {
-    params.push(filters.hasta);
-    conditions.push(`e.starts_at <= $${params.length}`);
-  }
+    if (filters.hasta) {
+      params.push(filters.hasta);
+      conditions.push(`e.starts_at <= $${params.length}`);
+    }
 
-  const whereClause = conditions.join(' AND ');
+    return { whereClause: conditions.join(' AND '), params };
+  };
 
+  const countQuery = buildFilterClause(filters.ambito === 'explorar' ? [] : [userId]);
   const countRes = await pool.query<{ total: string }>(
-    `SELECT COUNT(*)::text AS total FROM events e WHERE ${whereClause}`,
-    params
+    `SELECT COUNT(*)::text AS total FROM events e WHERE ${countQuery.whereClause}`,
+    countQuery.params
   );
   const total = Number(countRes.rows[0]?.total ?? 0);
 
+  const listQuery = buildFilterClause([userId]);
   const offset = (filters.page - 1) * filters.limit;
-  const listParams = [...params, filters.limit, offset];
-  const limitIdx = params.length + 1;
-  const offsetIdx = params.length + 2;
+  const listParams = [...listQuery.params, filters.limit, offset];
+  const limitIdx = listQuery.params.length + 1;
+  const offsetIdx = listQuery.params.length + 2;
 
   const listRes = await pool.query<RawEventRow>(
     `SELECT ${EVENT_SELECT_WITH_META}
      FROM events e
-     WHERE ${whereClause}
+     WHERE ${listQuery.whereClause}
      ORDER BY e.starts_at ASC, e.id ASC
      LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
     listParams
@@ -463,13 +472,14 @@ export async function softDeleteEvent(
 export type ChangeStatusResult =
   | { status: 'ok'; event: EventRecord; previousStatus: EventStatus }
   | { status: 'not_found' }
-  | { status: 'invalid_transition'; from: EventStatus; to: EventStatus }
+  | { status: 'invalid_transition'; from: EventStatus; to: EventStatus; reason?: string }
   | { status: 'has_confirmed_attendees' };
 
 export async function changeEventStatus(
   eventId: number,
   ownerId: number,
-  nextStatus: EventStatus
+  nextStatus: EventStatus,
+  now: Date = new Date()
 ): Promise<ChangeStatusResult> {
   const current = await findOwnedEventById(eventId, ownerId);
   if (!current) {
@@ -478,6 +488,16 @@ export async function changeEventStatus(
 
   if (!canTransition(current.estado, nextStatus)) {
     return { status: 'invalid_transition', from: current.estado, to: nextStatus };
+  }
+
+  const timeReason = getTimeTransitionBlockReason(nextStatus, current.startsAt, now);
+  if (timeReason) {
+    return {
+      status: 'invalid_transition',
+      from: current.estado,
+      to: nextStatus,
+      reason: timeReason,
+    };
   }
 
   if (current.estado === 'publicado' && nextStatus === 'borrador') {

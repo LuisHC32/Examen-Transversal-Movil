@@ -63,11 +63,31 @@ describe('Perfil y preferencias (/users/me)', () => {
     expect(rename.status).toBe(200);
     expect(rename.body.user.nombre).toBe('Luis Hernández');
 
-    const prefsOk = await request(app)
+    // Plan free con varias antelaciones -> 403 PREMIUM_REQUERIDO y sin guardar nada
+    const prefsBlocked = await request(app)
       .patch('/users/me/preferences')
       .set('Authorization', `Bearer ${u1.body.token}`)
       .send({
         recordatoriosMin: [1440, 60, 15],
+        altoContraste: true,
+      });
+    expect(prefsBlocked.status).toBe(403);
+    expect(prefsBlocked.body.codigo).toBe('PREMIUM_REQUERIDO');
+
+    const prefsAfterBlocked = await request(app)
+      .get('/users/me/preferences')
+      .set('Authorization', `Bearer ${u1.body.token}`);
+    expect(prefsAfterBlocked.body.preferencias).toMatchObject({
+      recordatoriosMin: [60],
+      altoContraste: false,
+    });
+
+    // Plan free con 1 antelación -> 200
+    const prefsOk = await request(app)
+      .patch('/users/me/preferences')
+      .set('Authorization', `Bearer ${u1.body.token}`)
+      .send({
+        recordatoriosMin: [15],
         silencioDesde: '22:00',
         silencioHasta: '07:30',
         altoContraste: true,
@@ -75,7 +95,7 @@ describe('Perfil y preferencias (/users/me)', () => {
       });
     expect(prefsOk.status).toBe(200);
     expect(prefsOk.body.preferencias).toMatchObject({
-      recordatoriosMin: [1440, 60, 15],
+      recordatoriosMin: [15],
       silencioDesde: '22:00',
       silencioHasta: '07:30',
       altoContraste: true,

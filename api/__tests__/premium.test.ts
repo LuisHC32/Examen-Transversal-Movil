@@ -1,6 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { createApp } from '../src/app';
+import { migrate } from '../src/db/migrate';
 import { pool } from '../src/db/pool';
 import { requireAuth } from '../src/middleware/requireAuth';
 import { requirePremium } from '../src/middleware/requirePremium';
@@ -251,5 +252,97 @@ describe('Planes free y premium', () => {
       .set('Authorization', `Bearer ${token}`);
     expect(bulkPrem.status).toBe(200);
     expect(bulkPrem.headers['content-type']).toContain('text/calendar');
+  });
+
+  it('bloquea varias antelaciones en PATCH /users/me/preferences para free, recorta a la más cercana al bajar de plan y en migrate()', async () => {
+    const reg = await request(app).post('/auth/register').send({
+      nombre: 'Plan Antelaciones',
+      email: 'antelaciones@ejemplo.cl',
+      password: 'Password123!',
+    });
+    const token = reg.body.token as string;
+    const userId = reg.body.user.id as number;
+
+    // 1. Free intentando guardar 2 antelaciones en preferencias -> 403 PREMIUM_REQUERIDO sin guardar nada
+    const freeMulti = await request(app)
+      .patch('/users/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ recordatoriosMin: [1440, 60], altoContraste: true });
+    expect(freeMulti.status).toBe(403);
+    expect(freeMulti.body.codigo).toBe('PREMIUM_REQUERIDO');
+
+    const checkUnchanged = await request(app)
+      .get('/users/me/preferences')
+      .set('Authorization', `Bearer ${token}`);
+    expect(checkUnchanged.body.preferencias.recordatoriosMin).toEqual([60]);
+    expect(checkUnchanged.body.preferencias.altoContraste).toBe(false);
+
+    // 2. Subir a premium, guardar múltiples antelaciones en preferencias y en un evento
+    await request(app)
+      .put('/users/me/plan')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'premium' });
+
+    const premPrefs = await request(app)
+      .patch('/users/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ recordatoriosMin: [1440, 60, 15] });
+    expect(premPrefs.status).toBe(200);
+    expect(premPrefs.body.preferencias.recordatoriosMin).toEqual([1440, 60, 15]);
+
+    const start = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+    const end = new Date(Date.now() + 50 * 3600 * 1000).toISOString();
+    const ev = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ titulo: 'Evento multi', startsAt: start, endsAt: end });
+    const eventId = ev.body.event.id as number;
+
+    const premEvRem = await request(app)
+      .put(`/events/${eventId}/reminders`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ minutos: [1440, 120, 30] });
+    expect(premEvRem.status).toBe(200);
+
+    // 3. Al bajar de premium a free, se deja solo la antelación más cercana (menor minutos)
+    const down = await request(app)
+      .put('/users/me/plan')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'free' });
+    expect(down.status).toBe(200);
+
+    const prefsAfterDown = await request(app)
+      .get('/users/me/preferences')
+      .set('Authorization', `Bearer ${token}`);
+    expect(prefsAfterDown.body.preferencias.recordatoriosMin).toEqual([15]);
+
+    const evRemAfterDown = await request(app)
+      .get(`/events/${eventId}/reminders`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(evRemAfterDown.body.minutos).toEqual([30]);
+
+    // 4. Migración idempotente: usuarios free existentes con múltiples antelaciones quedan con la más cercana
+    await pool.query(
+      `UPDATE user_preferences SET recordatorios_min = $1 WHERE user_id = $2`,
+      [[1440, 60, 20], userId]
+    );
+    await pool.query(
+      `UPDATE event_reminders SET minutos = $1 WHERE user_id = $2 AND event_id = $3`,
+      [[720, 45, 10], userId, eventId]
+    );
+
+    await migrate(pool);
+
+    const prefRow = await pool.query<{ recordatorios_min: number[] }>(
+      `SELECT recordatorios_min FROM user_preferences WHERE user_id = $1`,
+      [userId]
+    );
+    expect(prefRow.rows[0].recordatorios_min).toEqual([20]);
+
+    const evRemRow = await pool.query<{ minutos: number[] }>(
+      `SELECT minutos FROM event_reminders WHERE user_id = $1 AND event_id = $2`,
+      [userId, eventId]
+    );
+    expect(evRemRow.rows[0].minutos).toEqual([10]);
   });
 });

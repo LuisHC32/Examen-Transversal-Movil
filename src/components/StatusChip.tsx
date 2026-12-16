@@ -16,7 +16,8 @@ export const StatusChip: React.FC<StatusChipProps> = ({ estado, testID }) => {
   const theme = useTheme<AppTheme>();
   const visual = theme.custom.statusColors[estado];
   const label = EVENT_MESSAGES.statusLabels[estado];
-  const showBorder = theme.custom.altoContraste || estado === 'en_curso';
+  const showBorder =
+    theme.custom.altoContraste || estado === 'en_curso' || estado === 'suspendido';
 
   return (
     <View

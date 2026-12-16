@@ -86,6 +86,47 @@ export async function migrate(targetPool?: Pool): Promise<void> {
     for (const statement of statements) {
       await activePool.query(statement);
     }
+
+    // Migración idempotente: actualizar CHECK de events.estado para incluir 'suspendido'
+    const constraintsRes = await activePool.query<{ conname: string; def: string }>(
+      `SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+       FROM pg_constraint c
+       JOIN pg_class t ON t.oid = c.conrelid
+       WHERE t.relname = 'events'
+         AND c.contype = 'c'`
+    );
+    const estadoConstraints = constraintsRes.rows.filter((r) => /\bestado\b/.test(r.def));
+    const hasSuspendedConstraint = estadoConstraints.some((r) => r.def.includes('suspendido'));
+    if (!hasSuspendedConstraint) {
+      for (const c of estadoConstraints) {
+        const safeName = c.conname.replace(/"/g, '""');
+        await activePool.query(`ALTER TABLE events DROP CONSTRAINT IF EXISTS "${safeName}"`);
+      }
+      await activePool.query(
+        `ALTER TABLE events
+         ADD CONSTRAINT events_estado_check
+         CHECK (estado IN ('borrador', 'publicado', 'en_curso', 'suspendido', 'cancelado', 'finalizado'))`
+      );
+    }
+
+    // Migración idempotente: dejar solo la antelación más cercana a usuarios free con varias
+    await activePool.query(
+      `UPDATE user_preferences up
+       SET recordatorios_min = ARRAY[(SELECT MIN(m) FROM unnest(up.recordatorios_min) AS m)],
+           updated_at = now()
+       FROM users u
+       WHERE up.user_id = u.id
+         AND u.plan = 'free'
+         AND cardinality(up.recordatorios_min) > 1`
+    );
+    await activePool.query(
+      `UPDATE event_reminders er
+       SET minutos = ARRAY[(SELECT MIN(m) FROM unnest(er.minutos) AS m)]
+       FROM users u
+       WHERE er.user_id = u.id
+         AND u.plan = 'free'
+         AND cardinality(er.minutos) > 1`
+    );
   } finally {
     if (!targetPool) {
       await activePool.end();

@@ -140,6 +140,22 @@ async function seed(): Promise<void> {
       visibilidad: 'publico',
       cupo: 40,
     },
+    {
+      ownerId: premiumUserId,
+      clientId: '11111111-1111-4111-8111-111111111107',
+      titulo: 'Feria de diseño independiente',
+      descripcion: 'Pausada temporalmente mientras se confirma el nuevo recinto.',
+      categoria: 'cultura',
+      etiquetas: ['diseno', 'feria', 'local'],
+      startsAt: new Date(now + 6 * day).toISOString(),
+      endsAt: new Date(now + 6 * day + 4 * hour).toISOString(),
+      lugar: 'Centro Cultural Estación Mapocho',
+      latitude: -33.4331,
+      longitude: -70.6537,
+      estado: 'suspendido',
+      visibilidad: 'publico',
+      cupo: 150,
+    },
   ];
 
   const insertedIds: number[] = [];

@@ -229,4 +229,48 @@ describe('Tiempo real por WebSocket (/realtime)', () => {
     wsStranger.close();
     await Promise.all([waitForClose(wsOwner1), waitForClose(wsOwner2), waitForClose(wsStranger)]);
   });
+
+  it('notifica por tiempo real al asistente cuando un evento pasa a suspendido', async () => {
+    const owner = await registerUser('Dueño Susp', 'dueno-rt-susp@ejemplo.cl');
+    const attendee = await registerUser('Asistente Susp', 'att-rt-susp@ejemplo.cl');
+
+    const wsAttendee = await openAuthedSocket(attendee.token);
+    const start = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    const end = new Date(Date.now() + 26 * 3600 * 1000).toISOString();
+
+    const created = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ titulo: 'Evento RT suspendible', visibilidad: 'publico', startsAt: start, endsAt: end });
+    const eventId = created.body.event.id as number;
+
+    await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'publicado' });
+
+    await request(app)
+      .put(`/events/${eventId}/attendance`)
+      .set('Authorization', `Bearer ${attendee.token}`)
+      .send({ estado: 'asistire' });
+
+    const pSuspended = waitForMessage(
+      wsAttendee,
+      (m) =>
+        m.type === 'event.status_changed' &&
+        (m.data as { event?: { estado?: string } } | undefined)?.event?.estado === 'suspendido'
+    );
+
+    const suspRes = await request(app)
+      .post(`/events/${eventId}/status`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ estado: 'suspendido' });
+    expect(suspRes.status).toBe(200);
+
+    const msg = await pSuspended;
+    expect(msg.type).toBe('event.status_changed');
+
+    wsAttendee.close();
+    await waitForClose(wsAttendee);
+  });
 });

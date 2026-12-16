@@ -57,6 +57,18 @@ describe('Página pública para compartir (/public/eventos/:id)', () => {
     expect(pubRes.text).not.toContain('<script>');
     expect(pubRes.text).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
 
+    // Suspendido público sigue siendo visible con insignia "Suspendido"
+    await request(app)
+      .post(`/events/${id}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ estado: 'suspendido' });
+
+    const suspRes = await request(app).get(`/public/eventos/${id}`);
+    expect(suspRes.status).toBe(200);
+    expect(suspRes.headers['content-type']).toContain('text/html');
+    expect(suspRes.text).toContain('Suspendido');
+    expect(suspRes.text).not.toContain('<script>');
+
     // Privado publicado devuelve 404
     const priv = await request(app)
       .post('/events')
