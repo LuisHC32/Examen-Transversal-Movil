@@ -619,7 +619,9 @@ export async function updateEventHandler(
       return;
     }
 
-    await publishEventChange('event.updated', result.event, req.user!.id);
+    await publishEventChange('event.updated', result.event, req.user!.id, {
+      previousVisibility: result.previousVisibility,
+    });
     if (result.scheduleChanged) {
       await notifyEventScheduleChange(result.event, req.user!.id);
     }

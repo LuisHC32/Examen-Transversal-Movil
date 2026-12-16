@@ -17,11 +17,12 @@ const RealtimeContext = createContext<RealtimeContextValue>({ mode: 'disconnecte
 
 export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, token } = useAuth();
-  const { applyRealtimeEnvelope, reconcileNow } = useEvents();
+  const { applyRealtimeEnvelope, reconcileNow, refreshExplore } = useEvents();
   const [mode, setMode] = useState<RealtimeMode>(isOnline() ? 'disconnected' : 'offline');
 
   const applyRef = useRef(applyRealtimeEnvelope);
   const reconcileRef = useRef(reconcileNow);
+  const refreshExploreRef = useRef(refreshExplore);
 
   useEffect(() => {
     applyRef.current = applyRealtimeEnvelope;
@@ -30,6 +31,10 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     reconcileRef.current = reconcileNow;
   }, [reconcileNow]);
+
+  useEffect(() => {
+    refreshExploreRef.current = refreshExplore;
+  }, [refreshExplore]);
 
   useEffect(() => {
     if (!user || !token) {
@@ -47,9 +52,16 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
           return;
         }
+        if (envelope.type === 'explore.updated') {
+          void refreshExploreRef.current();
+          return;
+        }
         void applyRef.current(envelope);
       },
-      onReconcileNeeded: () => reconcileRef.current(),
+      onReconcileNeeded: async () => {
+        await reconcileRef.current();
+        await refreshExploreRef.current();
+      },
     });
 
     client.connect();

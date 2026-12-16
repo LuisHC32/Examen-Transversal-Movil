@@ -323,7 +323,12 @@ export async function listEvents(
 }
 
 export type UpdateEventResult =
-  | { status: 'ok'; event: EventRecord; scheduleChanged: boolean }
+  | {
+      status: 'ok';
+      event: EventRecord;
+      scheduleChanged: boolean;
+      previousVisibility: EventVisibility;
+    }
   | { status: 'not_found' }
   | { status: 'final_readonly'; current: EventRecord }
   | { status: 'version_conflict'; actual: EventRecord }
@@ -424,7 +429,12 @@ export async function updateEvent(
     return { status: 'not_found' };
   }
 
-  return { status: 'ok', event: mapEvent(res.rows[0]), scheduleChanged };
+  return {
+    status: 'ok',
+    event: mapEvent(res.rows[0]),
+    scheduleChanged,
+    previousVisibility: current.visibilidad,
+  };
 }
 
 export async function softDeleteEvent(
