@@ -1,4 +1,4 @@
-# Examen - DESARROLLO DE APLICACIONES MÓVILES
+# Examen Transversal - DESARROLLO DE APLICACIONES MÓVILES
 
 **Alumno:** Luis Hernandez
 **Profesor:** Boris Belmar. 
@@ -64,30 +64,15 @@ Aplicación móvil y web construida con Expo, React Native y TypeScript, respald
 
 ---
 
-## Cómo ejecutar
+## Cómo ejecutar en local
 
-La API ya está publicada en `https://examentransversal.novatechnology.site`. Para probar la app no hace falta levantar PostgreSQL ni la API en local.
-
-### 1. Configurar y ejecutar la app
-
-```bash
-cp .env.example .env
-# .env.example ya apunta a la API pública (HTTPS y WSS)
-npm install
-npm start       # Expo Dev Server
-npm run android # Emulador / dispositivo Android
-npm run web     # Versión web
-```
-
-`.env` no se sube al repositorio. Las URLs `EXPO_PUBLIC_*` no son secretas: Expo las incluye en el bundle.
-
-### 2. API local (opcional)
-
-Solo si quieres desarrollar contra un servidor propio:
+### 1. Levantar PostgreSQL 16
 
 ```bash
 docker run -d --name eventos-pg -e POSTGRES_PASSWORD=postgres -p 5433:5432 postgres:16-alpine
 ```
+
+### 2. Configurar y ejecutar la API
 
 ```bash
 cd api
@@ -99,7 +84,16 @@ npm run seed
 npm run dev
 ```
 
-En el `.env` de la raíz, cambia entonces las URLs a la API local: `http://localhost:3000` en web, o la IP de la red local en el celular (`http://192.168.1.10:3000`). En el celular no uses `localhost`.
+### 3. Configurar y ejecutar la app
+
+```bash
+cp .env.example .env
+# Edita .env con la IP local del equipo en EXPO_PUBLIC_API_URL y EXPO_PUBLIC_WS_URL
+npm install
+npm start       # Expo Dev Server
+npm run android # Emulador / dispositivo Android
+npm run web     # Versión web
+```
 
 ---
 
@@ -225,6 +219,14 @@ Comprobación directa en la aplicación oficial de Google Calendar en Android, m
 Gestión del nombre de usuario, resumen de eventos creados y asistidos, estado del plan (`Plan Premium`), preferencias de notificación (push, canales de recordatorios y cambios de estado, antelaciones predefinidas o personalizada, horario de silencio), opciones de accesibilidad (`Tema de alto contraste`, `Tamaño del texto`, `Reducir movimiento`, `Atajos de teclado`) y cierre de sesión.
 
 <img src="Imgs/Mi%20Perfil.jpeg" alt="Pantalla de perfil, preferencias y accesibilidad" width="280" />
+
+---
+
+### Vista de escritorio
+
+La misma aplicación ejecutándose en el navegador, con la barra de navegación lateral, el listado de eventos y el panel de detalle en una sola vista.
+
+<img src="Imgs/Escritorio.png" alt="Aplicación Agéndate en vista de escritorio" width="720" />
 
 ---
 
