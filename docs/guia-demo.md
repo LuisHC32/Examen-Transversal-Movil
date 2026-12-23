@@ -57,7 +57,7 @@ curl -X POST http://localhost:3000/internal/reminders/run \
 
 ## 3. Sincronización en tiempo real y modo sin conexión
 
-1. Configura `.env` en la raíz copiando `.env.example` y colocando la IP local de tu equipo en `EXPO_PUBLIC_API_URL` y `EXPO_PUBLIC_WS_URL`.
+1. Configura `.env` en la raíz copiando `.env.example`. Ese archivo ya apunta a la API pública. Si estás usando la API local, cambia `EXPO_PUBLIC_API_URL` y `EXPO_PUBLIC_WS_URL` a la IP de tu equipo.
 2. Abre dos sesiones con el mismo usuario (por ejemplo, un emulador Android y `npm run web`).
 3. Crea, edita, cambia estado o elimina un evento en una sesión: el cambio aparecerá en la otra en menos de 2 segundos mediante `/realtime`.
 4. Activa el modo avión en una sesión, crea o edita un evento y vuelve a conectar: verás el aviso de guardado local, el ícono de pendiente y luego la confirmación `"N cambios sincronizados"`. Si el mismo evento cambió en otro dispositivo mientras estabas sin red, la mezcla conserva tus campos editados (salvo si el evento fue cancelado, finalizado o eliminado en el servidor).

@@ -64,15 +64,30 @@ Aplicación móvil y web construida con Expo, React Native y TypeScript, respald
 
 ---
 
-## Cómo ejecutar en local
+## Cómo ejecutar
 
-### 1. Levantar PostgreSQL 16
+La API ya está publicada en `https://examentransversal.novatechnology.site`. Para probar la app no hace falta levantar PostgreSQL ni la API en local.
+
+### 1. Configurar y ejecutar la app
+
+```bash
+cp .env.example .env
+# .env.example ya apunta a la API pública (HTTPS y WSS)
+npm install
+npm start       # Expo Dev Server
+npm run android # Emulador / dispositivo Android
+npm run web     # Versión web
+```
+
+`.env` no se sube al repositorio. Las URLs `EXPO_PUBLIC_*` no son secretas: Expo las incluye en el bundle.
+
+### 2. API local (opcional)
+
+Solo si quieres desarrollar contra un servidor propio:
 
 ```bash
 docker run -d --name eventos-pg -e POSTGRES_PASSWORD=postgres -p 5433:5432 postgres:16-alpine
 ```
-
-### 2. Configurar y ejecutar la API
 
 ```bash
 cd api
@@ -84,16 +99,7 @@ npm run seed
 npm run dev
 ```
 
-### 3. Configurar y ejecutar la app
-
-```bash
-cp .env.example .env
-# Edita .env con la IP local del equipo en EXPO_PUBLIC_API_URL y EXPO_PUBLIC_WS_URL
-npm install
-npm start       # Expo Dev Server
-npm run android # Emulador / dispositivo Android
-npm run web     # Versión web
-```
+En el `.env` de la raíz, cambia entonces las URLs a la API local: `http://localhost:3000` en web, o la IP de la red local en el celular (`http://192.168.1.10:3000`). En el celular no uses `localhost`.
 
 ---
 
